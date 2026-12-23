@@ -46,6 +46,43 @@ struct LiveProcessRunnerTests {
     #expect(output.stdout.text == hostile + "\n")
   }
 
+  @Test(
+    "a heavy command runs under the bound machine lock and its child is told of none, and a light one never waits — catches builds of two sessions running together, and a nested swiftgate waiting for its own parent"
+  )
+  func heavyCommandTakesTheMachineLock() async throws {
+    let directory = TestTemporaryDirectory.root
+      .appending(path: "swiftgate-heavy-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let tool = directory.appending(path: "swift").path
+    try Data("#!/bin/sh\necho \"lock=${SWIFTGATE_MACHINE_LOCK-unset}\"\n".utf8)
+      .write(to: URL(filePath: tool))
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool)
+    let path = directory.appending(path: "heavy.lock").path
+    let lock = try #require(MachineLock(path: path))
+    let runner = LiveProcessRunner(baseEnvironment: [
+      "PATH": "/usr/bin:/bin", MachineLock.variable: path,
+    ])
+    func run(_ subcommand: String) async throws -> String {
+      try await MachineLockScope.$current.withValue(
+        MachineLockHolder(lock, timeout: .milliseconds(50), pollInterval: .milliseconds(5)) { _ in }
+      ) {
+        try await runner.run(
+          ProcessInvocation(executable: tool, arguments: [subcommand], timeout: Self.ample)
+        ).stdout.text
+      }
+    }
+
+    #expect(try await run("build") == "lock=unset\n")
+
+    let other = open(path, O_RDONLY | O_CLOEXEC)
+    try #require(other >= 0)
+    defer { close(other) }
+    try #require(flock(other, LOCK_EX | LOCK_NB) == 0)
+    await #expect(throws: ProcessRunnerError.self) { _ = try await run("build") }
+    #expect(try await run("--version") == "lock=\(path)\n")
+  }
+
   @Test("missing executable is a launch failure — catches a missing tool reported as RED")
   func missingExecutableIsLaunchFailure() async {
     await #expect {

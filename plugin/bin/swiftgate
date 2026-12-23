@@ -233,9 +233,33 @@ if ! ready; then
       exit 2
       ;;
   esac
+  # One heavy run at a time on a shared machine: this build takes the same lock the binary's own
+  # builds do. -k keeps the file, since removing it would let two runs hold the lock at once.
+  locked=()
+  case "${SWIFTGATE_MACHINE_LOCK:-}" in
+    "") ;;
+    */ | [!/]*)
+      echo "swift-harness: SWIFTGATE_MACHINE_LOCK must be the absolute path of a file, not \"$SWIFTGATE_MACHINE_LOCK\"" >&2
+      rm -f "${pending:-}"
+      exit 2
+      ;;
+    *)
+      locked=(lockf -k -t 1800 "$SWIFTGATE_MACHINE_LOCK")
+      echo "swift-harness: the build waits up to 30 minutes for $SWIFTGATE_MACHINE_LOCK" >&2
+      ;;
+  esac
   build() {
-    swift build -c "$config" --package-path "$gate" --scratch-path "$scratch" \
-      ${jobs_flags[@]+"${jobs_flags[@]}"} "${link_flags[@]}" >&2
+    local status=0
+    ${locked[@]+"${locked[@]}"} \
+      swift build -c "$config" --package-path "$gate" --scratch-path "$scratch" \
+      ${jobs_flags[@]+"${jobs_flags[@]}"} "${link_flags[@]}" >&2 || status=$?
+    # lockf's own status for a lock it never got: nothing was built, so nothing was judged.
+    if [ "$status" = 75 ] && [ -n "${SWIFTGATE_MACHINE_LOCK:-}" ]; then
+      echo "swift-harness: another heavy run held $SWIFTGATE_MACHINE_LOCK for 30 minutes; swiftgate was not built" >&2
+      rm -f "${pending:-}"
+      exit 2
+    fi
+    [ "$status" = 0 ] || exit "$status"
     built="$(swift build -c "$config" --package-path "$gate" --scratch-path "$scratch" \
       "${link_flags[@]}" --show-bin-path)/swiftgate"
   }
