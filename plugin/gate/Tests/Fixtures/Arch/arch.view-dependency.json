@@ -1,0 +1,10 @@
+[
+  {
+    "failureScenario": null,
+    "file": "Packages/Feed/Sources/FeedUI/FeedView.swift",
+    "line": 5,
+    "message": "Read @Dependency in the reducer and send an action from the view.",
+    "rule": "arch.view-dependency",
+    "severity": "major"
+  }
+]

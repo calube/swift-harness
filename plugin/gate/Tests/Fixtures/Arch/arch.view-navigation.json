@@ -1,0 +1,10 @@
+[
+  {
+    "failureScenario": null,
+    "file": "Packages/Feed/Sources/FeedUI/FeedView.swift",
+    "line": 6,
+    "message": "Navigation uses local @State 'path'. Consider StackState or @Presents in the reducer.",
+    "rule": "arch.view-navigation",
+    "severity": "minor"
+  }
+]

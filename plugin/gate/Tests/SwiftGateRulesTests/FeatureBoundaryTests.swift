@@ -1,0 +1,163 @@
+import Foundation
+import SwiftGateDomain
+import SwiftGateRules
+import Testing
+
+@Suite("Feature boundaries in swiftgate arch")
+struct FeatureBoundaryTests {
+  private static func run(_ text: String, path: String = "App/Feed.swift") throws -> RuleRunResult {
+    try RuleEngine(rules: RuleCatalog.arch).run(
+      [SourceInput(path: path, text: text)],
+      context: RuleContext(scopes: ArchSourceRulesTests.scopes))
+  }
+
+  private static let view = #"""
+    #if DEBUG
+    import SwiftUI
+    import ComposableArchitecture
+    struct Panel: SwiftUI.View {
+      @Dependency(\.clock) var clock
+      @State private var path: [Int] = []
+      let store = Store(initialState: Feed.State()) { Feed() }
+      var body: some View {
+        NavigationStack(path: $path) { Text("Feed") }
+      }
+    }
+    #endif
+    """#
+
+  private static let reducer = #"""
+    import ComposableArchitecture
+    @Reducer struct Parent {
+      enum Action { case feed(Feed.Action), view(View), result(Result) }
+      var body: some ReducerOf<Self> {
+        Reduce { state, event in
+          switch event {
+          case .feed(.view(.reload)): return .none
+          case let .feed(.view(value)): return .none
+          case .feed(.delegate(.done)), .feed, .view(.view(.reload)), .result(.view(.reload)):
+            return .send(.feed(.view(.reload)))
+          }
+        }
+      }
+    }
+    """#
+
+  @Test("Debug views need explicit exceptions — catches a build flag masking view logic")
+  func debugView() throws {
+    let findings = try Self.run(Self.view).findings
+    #expect(
+      findings.map(\.ruleID) == ["arch.view-dependency", "arch.view-store", "arch.view-navigation"])
+    #expect(findings.compactMap(\.line) == [5, 7, 9])
+    #expect(findings.map(\.severity) == [.major, .major, .minor])
+    #expect(try Self.run(Self.view, path: "Tests/FeedCoreTests/Panel.swift").findings.isEmpty)
+  }
+
+  @Test(
+    "Only a view's own operations count — catches matching preview, entry, helper and lookalike code"
+  )
+  func viewOwnership() throws {
+    let result = try Self.run(
+      #"""
+      import SwiftUI
+      import ComposableArchitecture
+      @main struct Entry: App {
+        let store = Store(initialState: Feed.State()) { Feed() }
+      }
+      #Preview { Panel(store: Store(initialState: Feed.State()) { Feed() }) }
+      struct Host: PreviewProvider {
+        static var previews: some View { Panel(store: Store(initialState: Feed.State()) { Feed() }) }
+      }
+      struct Panel: View {
+        struct Helper { @Dependency(\.clock) var clock }
+        let other = Cache.Store(initialState: 0)
+        let note = "Store(initialState:)"
+        @Other.Dependency var value
+        #Preview { Panel(store: Store(initialState: Feed.State()) { Feed() }) }
+        var body: some View {
+          Panel(store: ComposableArchitecture.Store.init(initialState: Feed.State()) { Feed() })
+        }
+      }
+      """#)
+    #expect(result.findings.map(\.ruleID) == ["arch.view-store"])
+    #expect(result.findings.compactMap(\.line) == [17])
+  }
+
+  @Test("Only SwiftUI views own these boundaries — catches unrelated View protocols in TCA files")
+  func unrelatedView() throws {
+    let result = try Self.run(
+      #"""
+      import ComposableArchitecture
+      import SwiftUI
+      protocol View {}
+      struct Inspector: View {
+        @Dependency(\.date) var date
+        let store = Store(initialState: Feed.State()) { Feed() }
+      }
+      struct FeedView: SwiftUI.View {
+        @Dependencies.Dependency(\.date) var date
+      }
+      """#)
+    #expect(result.findings.map(\.ruleID) == ["arch.view-dependency"])
+    #expect(result.findings.compactMap(\.line) == [9])
+  }
+
+  @Test(
+    "Only direct bindings to the same view's state count — catches confusing scoped stores or bindings with local navigation"
+  )
+  func navigation() throws {
+    let result = try Self.run(
+      #"""
+      import SwiftUI
+      struct Other: View { @State var path = [Int]() }
+      struct Panel: View {
+        @Binding var path: [Int]
+        @SwiftUI.State private var flag = false
+        @State var selection: Item?
+        var body: some View {
+          NavigationStack(path: $path) { Text("Feed") }
+            .sheet(item: $selection) { _ in EmptyView() }
+            .alert("Retry", isPresented: self.$flag) {}
+            .popover(isPresented: $flag) {}
+            .navigationDestination(isPresented: $flag) {}
+            .sheet(item: $store.scope(\.selection, action: \.selection)) {}
+            .sheet(isPresented: $other.flag) {}
+        }
+      }
+      """#)
+    #expect(result.findings.compactMap(\.line) == [9, 10, 11, 12])
+    #expect(Set(result.findings.map(\.ruleID)) == ["arch.view-navigation"])
+  }
+
+  @Test(
+    "Only a reducer switching on its child action gets a note — catches flagging delegates, sends and unrelated switches"
+  )
+  func childActions() throws {
+    let findings = try Self.run(Self.reducer).findings
+    #expect(findings.map(\.ruleID) == ["arch.child-view-action", "arch.child-view-action"])
+    #expect(findings.compactMap(\.line) == [7, 8])
+    #expect(findings.map(\.severity) == [.minor, .minor])
+    let unrelated = Self.reducer.replacingOccurrences(of: "switch event", with: "switch state")
+    #expect(try Self.run(unrelated).findings.isEmpty)
+  }
+
+  @Test(
+    "Each boundary needs a reason on the finding line — catches ignored or overbroad waivers",
+    arguments: [
+      "arch.view-dependency", "arch.view-store", "arch.view-navigation", "arch.child-view-action",
+    ])
+  func waivers(id: String) throws {
+    let source = id == "arch.child-view-action" ? Self.reducer : Self.view
+    let initial = try Self.run(source)
+    let line = try #require(initial.findings.first { $0.ruleID == id }?.line)
+    var lines = source.split(separator: "\n").map(String.init)
+    lines[line - 1] += " // swiftgate:allow \(id)"
+    let bare = try Self.run(lines.joined(separator: "\n"))
+    #expect(bare.findings.contains { $0.ruleID == RuleEngine.allowMissingReasonRuleID })
+    #expect(bare.findings.contains { $0.ruleID == id && $0.line == line })
+    lines[line - 1] += " — isolated diagnostics panel"
+    let waived = try Self.run(lines.joined(separator: "\n"))
+    #expect(waived.allowances.map(\.ruleID) == [id])
+    #expect(waived.findings == initial.findings.filter { $0.line != line })
+  }
+}

@@ -11,7 +11,10 @@ struct ArchCommandTests {
   static let fixturesRoot = Fixture.gateDirectory.appending(
     path: "Fixtures/arch", directoryHint: .isDirectory)
 
-  static let ruleIDs = ArchCheck.ruleIDs
+  static let boundaryIDs = [
+    "arch.view-dependency", "arch.view-store", "arch.view-navigation", "arch.child-view-action",
+  ]
+  static let ruleIDs = Set(ArchCheck.ruleIDs).union(boundaryIDs).sorted()
 
   private static func run(_ root: URL) async throws -> RunReport {
     let root = root.resolvingSymlinksInPath()
@@ -20,13 +23,20 @@ struct ArchCommandTests {
   }
 
   @Test(
-    "each arch rule's bad package tree is RED with only that rule, its good tree GREEN — catches a rule that stopped matching or fires on clean architecture",
+    "each bad tree reports only its rule at the expected severity and each good tree stays quiet — catches a rule that stopped matching or fires on clean architecture",
     arguments: ruleIDs)
   func fixtures(ruleID: String) async throws {
     let bad = try await Self.run(Self.fixturesRoot.appending(path: "\(ruleID)/bad"))
-    #expect(bad.verdict == .red)
+    let advisory = ["arch.view-navigation", "arch.child-view-action"].contains(ruleID)
+    #expect(bad.verdict == (advisory ? .green : .red))
     #expect(Set(bad.findings.map(\.ruleID)) == [ruleID])
+    if Self.boundaryIDs.contains(ruleID) {
+      let captured = try JSONDecoder().decode(
+        [Finding].self, from: Fixture.data("Arch/\(ruleID).json"))
+      #expect(bad.findings == captured)
+    }
     let good = try await Self.run(Self.fixturesRoot.appending(path: "\(ruleID)/good"))
+    #expect(good.findings.isEmpty)
     #expect(good.verdict == .green, "\(good.findings.map { "\($0.ruleID): \($0.message)" })")
   }
 

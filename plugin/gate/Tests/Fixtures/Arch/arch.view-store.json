@@ -1,0 +1,10 @@
+[
+  {
+    "failureScenario": null,
+    "file": "Packages/Feed/Sources/FeedUI/FeedView.swift",
+    "line": 5,
+    "message": "Pass a store into the view or scope a parent store. Create the root store in the app entry point.",
+    "rule": "arch.view-store",
+    "severity": "major"
+  }
+]

@@ -157,19 +157,23 @@ enum SelfTest {
     case .invalid(let reason, _):
       return .failures([Failure(file: file, message: "invalid fixture: \(reason)")])
     case .checked(let result):
-      let gating = result.findings.filter(\.severity.failsGate)
-      let fired = Set(gating.map(\.ruleID))
-      if variant == "bad", fired != [ruleID] {
+      let fired = Set(result.findings.map(\.ruleID))
+      let expected: Set<String> = variant == "bad" ? [ruleID] : []
+      guard fired == expected else {
         return .failures([
           Failure(
             file: file,
             message:
-              "expected RED from \(ruleID) only, got [\(fired.sorted().joined(separator: ", "))]")
+              "expected [\(expected.sorted().joined(separator: ", "))], got [\(fired.sorted().joined(separator: ", "))]"
+          )
         ])
       }
-      if variant == "good", let first = gating.first {
+      // Keep the fixture's expected severity independent of the implementation under test.
+      let advisory = ["arch.view-navigation", "arch.child-view-action"].contains(ruleID)
+      let severity: Severity = advisory ? .minor : .major
+      if let wrong = result.findings.first(where: { $0.severity != severity }) {
         return .failures([
-          Failure(file: file, message: "expected GREEN, got \(first.ruleID): \(first.message)")
+          Failure(file: file, message: "expected \(severity) from \(ruleID), got \(wrong.severity)")
         ])
       }
       return .failures([])

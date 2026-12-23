@@ -127,19 +127,19 @@ Every module keeps 3 invariants:
 - **Enforced by:** arch · **Source:** the harness's host-testable Core design. Incident: none yet.
 
 **A3. Canonical TCA 1.26 feature shape.**
-- **Do:** `@Reducer struct` + `@ObservableState struct State` + `body` built from `Reduce`. Name actions for what happened (`saveButtonTapped`, `itemsResponse`), not what to do. Group actions as `view` / `delegate` / internal cases; this grouping is a house convention, not a TCA API.
-- **Tell:** actions named as commands (`loadItems`, `setLoading`); a parent switching on a child's internal actions instead of its `delegate`.
-- **Enforced by:** arch (reducer present) + review (naming, grouping) · **Source:** [Getting started](https://github.com/pointfreeco/swift-composable-architecture/blob/1.26.2/Sources/ComposableArchitecture/Documentation.docc/Articles/GettingStarted.md). Incident: none yet.
+- **Do:** `@Reducer struct` + `@ObservableState struct State` + `body` built from `Reduce`. Name actions for events (`saveButtonTapped`, `itemsResponse`). Group them by house convention into `view`, `delegate` and internal cases.
+- **Tell:** commands (`loadItems`, `setLoading`) or a parent matching child internals instead of `delegate`.
+- **Enforced by:** arch (reducer present), `arch.child-view-action` (advisory on `.child(.view(...))`), review (naming, grouping) · **Source:** [Getting started](https://github.com/pointfreeco/swift-composable-architecture/blob/1.26.2/Sources/ComposableArchitecture/Documentation.docc/Articles/GettingStarted.md). Incident: none yet.
 
 **A4. Navigation is state.**
 - **Do:** drill-downs use `StackState` / `StackActionOf` + `.forEach`. Sheets, alerts and popovers use `@Presents` + `PresentationAction` + `.ifLet`, with one `@Reducer enum Destination` per feature, scoped in the view with `$store.scope(\.destination, action: \.destination).<case>`.
 - **Tell:** `@State var isShowingSheet` in a view; several optional child states that can all hold a value at once.
-- **Enforced by:** review · **Source:** [Tree-based navigation](https://github.com/pointfreeco/swift-composable-architecture/blob/1.26.2/Sources/ComposableArchitecture/Documentation.docc/Articles/TreeBasedNavigation.md), [Stack-based navigation](https://github.com/pointfreeco/swift-composable-architecture/blob/1.26.2/Sources/ComposableArchitecture/Documentation.docc/Articles/StackBasedNavigation.md). Incident: none yet.
+- **Enforced by:** `arch.view-navigation` (advisory on direct bindings to local `@State`) and review · **Source:** [Tree-based navigation](https://github.com/pointfreeco/swift-composable-architecture/blob/1.26.2/Sources/ComposableArchitecture/Documentation.docc/Articles/TreeBasedNavigation.md), [Stack-based navigation](https://github.com/pointfreeco/swift-composable-architecture/blob/1.26.2/Sources/ComposableArchitecture/Documentation.docc/Articles/StackBasedNavigation.md). Incident: none yet.
 
 **A5. No logic in views.**
-- **Do:** views read state and send actions. Formatting that needs a test goes in State or Core.
-- **Tell:** an `if` in a view that decides business behavior; a view calling a dependency.
-- **Enforced by:** review · **Source:** [Getting started](https://github.com/pointfreeco/swift-composable-architecture/blob/1.26.2/Sources/ComposableArchitecture/Documentation.docc/Articles/GettingStarted.md). Incident: none yet.
+- **Do:** views receive stores, read state and send actions. Test formatting in State or Core.
+- **Tell:** business decisions, `@Dependency` or `Store(initialState:)` in a view.
+- **Enforced by:** `arch.view-dependency`, `arch.view-store` and review · **Source:** [Getting started](https://github.com/pointfreeco/swift-composable-architecture/blob/1.26.2/Sources/ComposableArchitecture/Documentation.docc/Articles/GettingStarted.md). Incident: none yet.
 
 **A6. No banned TCA APIs.**
 - **Do:** use only the 1.x observation-era APIs shown here.
@@ -647,6 +647,10 @@ rule registries both ways, so add each new id with its rule.
 | `arch.undeclared-kind`, `arch.config-module-mismatch` | A1, A3 |
 | `arch.test-support-dependency` | A1 |
 | `arch.ui-framework-in-core` | A2 |
+| `arch.child-view-action` | A3, advisory on direct child view cases in a `Reduce` action switch |
+| `arch.view-navigation` | A4, advisory on local `@State` bound to a stack, destination, sheet, alert or popover |
+| `arch.view-dependency` | A5, including debug views. Give a same-line reason for an exception. |
+| `arch.view-store` | A5, store creation in views. App entry points and previews can construct stores. |
 | `arch.ui-host-compiled` | U5 |
 | `arch.core-main-actor-isolation` | C5 |
 | `arch.live-dependency`, `arch.live-depends-on-feature`, `arch.vendor-dependency` | D2, D3 |
