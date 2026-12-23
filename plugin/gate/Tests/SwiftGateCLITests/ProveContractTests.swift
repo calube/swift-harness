@@ -61,6 +61,7 @@ private struct ContractRepository {
 
     let package = Package(
       name: "Models",
+      platforms: [.macOS(.v14)],
       targets: [
         .target(name: "Models"),
         .target(name: "ModelsTestSupport"),
