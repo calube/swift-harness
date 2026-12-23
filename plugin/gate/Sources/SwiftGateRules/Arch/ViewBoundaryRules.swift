@@ -28,10 +28,12 @@ enum ViewBoundaryRules {
   ) { unit, index, _ in
     guard index.imports.contains(where: { $0.path.first?.name.text == "ComposableArchitecture" })
     else { return [] }
+    let fileDeclaresStore = unit.tree.statements.contains { declaresStore($0.item) }
     return index.calls.compactMap { call in
       guard call.arguments.first?.label?.text == "initialState",
         let view = enclosingView(call, in: unit),
-        constructsStore(call, in: view), !inPreviews(call, of: view)
+        constructsStore(call, in: view, fileDeclaresStore: fileDeclaresStore),
+        !inPreviews(call, of: view)
       else { return nil }
       return unit.violation(
         atStartOf: call.calledExpression,
@@ -41,9 +43,14 @@ enum ViewBoundaryRules {
     }
   }
 
-  private static func constructsStore(_ call: FunctionCallExprSyntax, in view: any DeclGroupSyntax)
-    -> Bool
-  {
+  private static func declaresStore(_ decl: some SyntaxProtocol) -> Bool {
+    (decl.isProtocol(DeclGroupSyntax.self) || decl.is(TypeAliasDeclSyntax.self))
+      && decl.asProtocol(NamedDeclSyntax.self)?.name.text == "Store"
+  }
+
+  private static func constructsStore(
+    _ call: FunctionCallExprSyntax, in view: any DeclGroupSyntax, fileDeclaresStore: Bool
+  ) -> Bool {
     if let member = call.calledMember, member.declName.baseName.text == "init", member.base == nil {
       // Only a direct initializer inherits the binding's type. Nested calls have their own context.
       guard let clause = call.parent?.as(InitializerClauseSyntax.self),
@@ -63,11 +70,7 @@ enum ViewBoundaryRules {
           == "ComposableArchitecture"
       }
     }
-    return !view.memberBlock.members.contains { member in
-      let decl = member.decl
-      return (decl.isProtocol(DeclGroupSyntax.self) || decl.is(TypeAliasDeclSyntax.self))
-        && decl.asProtocol(NamedDeclSyntax.self)?.name.text == "Store"
-    }
+    return !fileDeclaresStore && !view.memberBlock.members.contains { declaresStore($0.decl) }
   }
 
   private static func inPreviews(_ call: FunctionCallExprSyntax, of view: any DeclGroupSyntax)
