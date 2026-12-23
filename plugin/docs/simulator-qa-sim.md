@@ -118,6 +118,10 @@ fails the call.
 
 ### Orphan sweep
 
+A clone goes when its run ends, even when the run is killed: a small shell outside the run's process
+tree waits for the run to end, then shuts down and deletes its clone. The sweep covers what is left,
+such as the leases of a killed holder.
+
 `swiftgate gc`, and the orphan sweep each `sim hold` runs before it takes a device, first apply
 `sim down`'s release to every lease whose holder died, in any worktree. A killed holder's session
 and claim outlive it. Then they run `device release --stale --udid` on every orphaned device they

@@ -120,6 +120,8 @@ tree and no commit to the user's branch.
   ([ADR 0004](adrs/0004-proof-and-mutation-may-run-once-in-the-final-gate.md)).
 - **Worktrees start warm.** `swiftgate worktree create` clones a warm build into each task's
   worktree. `swiftgate gc` prunes stale DerivedData, old runs and orphaned simulator clones.
+- **No simulator outlives its run.** A run that is stopped or killed still has its clone shut down
+  and deleted within seconds.
 - **Agents get verbatim context.** `swiftgate context-pack --role` slices the design, plan and
   standards by anchor for each role, and never summarises.
 

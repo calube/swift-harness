@@ -35,10 +35,13 @@ public struct SimulatorClones: Sendable {
   private let releaseClaims: ClaimRelease?
   private let sweepLeases: LeaseSweep?
   private let notes: NoteSink?
+  private let watch: CloneWatch.Start?
 
   /// - Parameter releaseClaims: run for each orphan the sweep deletes; `nil` leaves claims alone.
   /// - Parameter sweepLeases: run before each orphan sweep; `nil` leaves leases alone.
   /// - Parameter notes: receives the base lookup's note; `nil` drops it.
+  /// - Parameter watch: watches each clone while it may be booted, so it goes even when this
+  ///   process is killed; `nil` leaves a killed process's clone to the next sweep.
   public init(
     simctl: any Simctl, lock: (any CountingLock)?, config: SimulatorConfig,
     ownerPID: Int32 = getpid(),
@@ -57,6 +60,7 @@ public struct SimulatorClones: Sendable {
     self.releaseClaims = releaseClaims
     self.sweepLeases = sweepLeases
     self.notes = notes
+    self.watch = watch
   }
 
   /// The production wiring: `xcrun simctl` and the machine-wide `sim` lock.
@@ -71,7 +75,8 @@ public struct SimulatorClones: Sendable {
         runner: runner,
         timeouts: LiveSimctl.Timeouts(quick: .seconds(config.simctlTimeoutSeconds))),
       lock: slotLock(holding: runID, capacity: config.maxConcurrent), config: config,
-      releaseClaims: releaseClaims, sweepLeases: sweepLeases)
+      releaseClaims: releaseClaims, sweepLeases: sweepLeases,
+      watch: { CloneWatch.start(udid: $0) })
   }
 
   /// The `sim` slot a clone for `runID` takes.
@@ -126,6 +131,7 @@ public struct SimulatorClones: Sendable {
     defer { lease?.release() }
 
     let clone = try await makeClone()
+    let watch = self.watch?(clone.udid)
     let result: Result<T, any Error>
     do {
       try await simctlCall { () async throws(SimctlError) in try await simctl.boot(clone.udid) }
@@ -133,7 +139,8 @@ public struct SimulatorClones: Sendable {
     } catch {
       result = .failure(error)
     }
-    await discard(clone.udid)
+    // Dropped unreleased, the watch tries again on a clone that couldn't be deleted.
+    if await discardSucceeded(clone.udid) { watch?.release() }
     return try result.get()
   }
 
@@ -183,10 +190,7 @@ public struct SimulatorClones: Sendable {
 
   /// A clone that survives this (the machine is wedged) is still named for this process, so the
   /// first sweep after this process exits deletes it.
-  private func discard(_ udid: String) async {
-    _ = await discardSucceeded(udid)
-  }
-
+  ///
   /// Runs in a fresh task so a cancelled caller still cleans up: the process runner would
   /// otherwise refuse to launch `simctl` for an already-cancelled task.
   private func discardSucceeded(_ udid: String) async -> Bool {

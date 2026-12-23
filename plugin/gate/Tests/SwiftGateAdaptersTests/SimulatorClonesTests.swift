@@ -124,6 +124,35 @@ struct SimulatorClonesTests {
   }
 
   @Test(
+    "a clone is watched from before it boots, and the watch deletes it only when the run could not — catches a killed run's clone staying booted",
+    arguments: [("delete", [String]()), ("delete-missing", ["shutdown", "delete"])])
+  func watched(deletion: String, watchCalls: [String]) async throws {
+    let runner = runner(["delete": deletion])
+    let directory = lockDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let xcrun = try StandInXcrun()
+    let before = Mutex<[String?]>([])
+    let clones = SimulatorClones(
+      simctl: LiveSimctl(runner: runner),
+      lock: FileCountingLock(directory: directory, name: "sim", capacity: 1), config: Self.config,
+      ownerPID: 4242, isAlive: { _ in true },
+      watch: { udid in
+        before.withLock { $0.append(runner.invocations.last?.arguments.dropFirst().first) }
+        return CloneWatch.start(udid: udid, xcrun: xcrun.path)
+      })
+
+    _ = try await clones.withClone { _ in 0 }
+
+    #expect(before.withLock { $0 } == ["clone"])
+    // A watch dropped later has made its calls: the run's own would have made its by now.
+    _ = CloneWatch.start(udid: "LATER", xcrun: xcrun.path)
+    let calls = await xcrun.lines(reaching: watchCalls.count + 2)
+    #expect(
+      calls.filter { !$0.hasSuffix("LATER") }
+        == watchCalls.map { "simctl \($0) \(Self.recordedClone)" })
+  }
+
+  @Test(
     "clones whose owner died are deleted before a new clone is made — catches crashed sessions' clones accumulating forever"
   )
   func sweepsOrphansBeforeCloning() async throws {
