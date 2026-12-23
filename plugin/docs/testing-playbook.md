@@ -46,6 +46,12 @@ crash trace, rerun `swift test` yourself.
 | `--app-build` | Also compile the app scheme for a generic simulator, which the host build can't |
 | `--proof-base <ref>` | An ancestor where `prove` retries a compile-only test (P2); repeatable, oldest first |
 
+| `SWIFTGATE_BUILD_JOBS` | Effect |
+|---|---|
+| unset | Each build takes a job per core |
+| 1 to 999 | The whole run's compile jobs and XCTest processes stay within it: packages test one at a time and `mutate` workers split it. Swift Testing's own parallelism and brownfield commands aren't capped |
+| anything else | Exit 2; a hook warns on stderr and builds with 1 job |
+
 `prove`, `stress` and `reach` cover host (T1) tests only. At `ready`, `check` notes that
 simulator prove and stress did not run, and that note never reads as green.
 

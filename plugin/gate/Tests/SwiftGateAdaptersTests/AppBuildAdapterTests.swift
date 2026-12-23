@@ -34,6 +34,32 @@ struct AppBuildAdapterTests {
   }
 
   @Test(
+    "a build limit reaches xcodebuild build and test — catches an app build or simulator test run loading every core of a shared Mac"
+  )
+  func buildsWithinBuildJobs() async throws {
+    let runner = FakeProcessRunner { _ in ProcessOutput(status: .exited(0)) }
+    let xcodebuild = BuildJobsScope.$current.withValue(BuildJobs(count: 6)) {
+      LiveXcodebuild(runner: runner)
+    }
+    let build = AppBuild.Request(
+      container: .project(path: "/r/App.xcodeproj"), scheme: "App", derivedDataPath: "/d",
+      resultBundlePath: "/b.xcresult")
+    let test = XcodebuildTestRequest(
+      container: .project(path: "/r/App.xcodeproj"), scheme: "App", destinationUDID: "U",
+      derivedDataPath: "/d", resultBundlePath: "/t.xcresult")
+
+    _ = try await xcodebuild.build(build, logPath: "/nonexistent/build.log")
+    _ = try await xcodebuild.test(test, logPath: "/nonexistent/test.log")
+
+    try #require(runner.invocations.count == 2)
+    let (built, tested) = (runner.invocations[0].arguments, runner.invocations[1].arguments)
+    #expect(built.prefix(2) == ["xcodebuild", "build"])
+    #expect(built.suffix(2) == ["-jobs", "6"])
+    #expect(tested.prefix(2) == ["xcodebuild", "test"])
+    #expect(tested.suffix(2) == ["-jobs", "6"])
+  }
+
+  @Test(
     "an xcodebuild that can't launch is a BLOCKED error, never an exit status — catches a missing toolchain read as a failed or passing build"
   )
   func buildThatCannotLaunch() async throws {

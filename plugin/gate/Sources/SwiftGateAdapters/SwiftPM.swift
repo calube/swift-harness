@@ -67,6 +67,7 @@ public struct LiveSwiftPM: SwiftPM {
   private let queryTimeout: Duration
   private let testTimeout: Duration
   private let manifestCache: ManifestAnswerCache?
+  private let buildJobs: BuildJobs?
 
   /// - Parameters:
   ///   - repositoryRoot: absolute path of the worktree's top-level directory.
@@ -74,16 +75,20 @@ public struct LiveSwiftPM: SwiftPM {
   ///   - manifestCache: where `describe` and `dump-package` answers are kept between processes;
   ///     `nil` to ask `swift` every time.
   ///   - cacheEvents: records the manifest cache's lookups; `nil` records none.
+  ///   - buildJobs: the most compile jobs and parallel test processes `test` runs; `nil` leaves
+  ///     SwiftPM's default of one per core.
   public init(
     runner: any ProcessRunner, repositoryRoot: String, executable: String = "swift",
     queryTimeout: Duration = .seconds(300), testTimeout: Duration = .seconds(900),
-    manifestCache: URL? = nil, cacheEvents: CacheEventRecorder? = nil
+    manifestCache: URL? = nil, cacheEvents: CacheEventRecorder? = nil,
+    buildJobs: BuildJobs? = BuildJobsScope.current
   ) {
     self.runner = runner
     self.repositoryRoot = repositoryRoot
     self.executable = executable
     self.queryTimeout = queryTimeout
     self.testTimeout = testTimeout
+    self.buildJobs = buildJobs
     self.manifestCache = manifestCache.map {
       ManifestAnswerCache(directory: $0, repositoryRoot: repositoryRoot, events: cacheEvents)
     }
@@ -131,6 +136,10 @@ public struct LiveSwiftPM: SwiftPM {
     // `Package.resolved`, which a hook denies an agent to do by hand.
     var arguments = ["test", "--only-use-versions-from-resolved-file"]
     arguments.append(request.parallel ? "--parallel" : "--no-parallel")
+    if let buildJobs {
+      arguments += buildJobs.swiftPMArguments
+      if request.parallel { arguments += buildJobs.testWorkerArguments }
+    }
     if request.codeCoverage { arguments.append("--enable-code-coverage") }
     arguments += ["--xunit-output", request.xunitOutputPath]
     for filter in request.filters { arguments += ["--filter", filter] }

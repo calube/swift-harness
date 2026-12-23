@@ -471,17 +471,22 @@ public struct ProbeBuilder: Sendable {
   private let cache: EvidenceCacheStore
   private let scratch: ProbeScratchLayout
   private let buildTimeout: Duration
+  private let buildJobs: BuildJobs?
 
   /// A cold iOS build of a macro-heavy package takes minutes; a wedged one is killed well before
   /// a session gives up on it.
+  ///
+  /// - Parameter buildJobs: the most compile jobs the build runs; `nil` leaves the build tool's
+  ///   default of one per core.
   public init(
     runner: any ProcessRunner, cache: EvidenceCacheStore, scratch: ProbeScratchLayout,
-    buildTimeout: Duration = .seconds(45 * 60)
+    buildTimeout: Duration = .seconds(45 * 60), buildJobs: BuildJobs? = BuildJobsScope.current
   ) {
     self.runner = runner
     self.cache = cache
     self.scratch = scratch
     self.buildTimeout = buildTimeout
+    self.buildJobs = buildJobs
   }
 
   /// - Parameter evidenceRoot: the design's `<slug>.evidence/` directory.
@@ -561,7 +566,8 @@ public struct ProbeBuilder: Sendable {
         executable: "swift",
         // The scratch package is pinned to the target's own Package.resolved (spec §6.2); an
         // unresolvable pin must fail the build, never resolve to something else silently.
-        arguments: ["build", "--only-use-versions-from-resolved-file"],
+        arguments: ["build", "--only-use-versions-from-resolved-file"]
+          + (buildJobs?.swiftPMArguments ?? []),
         workingDirectory: scratch.package.path, timeout: buildTimeout)
     case .iOSSimulator:
       return ProcessInvocation(
@@ -574,7 +580,7 @@ public struct ProbeBuilder: Sendable {
           // pinned, so the trust decision was made at pin time (spec §6.2).
           "-skipMacroValidation",
           "-onlyUsePackageVersionsFromResolvedFile",
-        ],
+        ] + (buildJobs?.xcodebuildArguments ?? []),
         workingDirectory: scratch.package.path, timeout: buildTimeout)
     }
   }

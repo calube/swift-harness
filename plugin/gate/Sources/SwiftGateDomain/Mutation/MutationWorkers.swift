@@ -7,9 +7,22 @@ public enum MutationWorkers {
   /// - Parameters:
   ///   - configured: `--jobs` or `[mutation] max_workers`; replaces the default formula.
   ///   - mutants: mutants that will run; no worker is started without one to take.
-  public static func count(configured: Int?, cores: Int, mutants: Int) -> Int {
-    let wanted =
-      configured ?? min(cores - 1, (mutants + 1) / 2, defaultCeiling)
-    return max(1, min(wanted, mutants))
+  ///   - buildJobs: the limit on the whole run's compile jobs. Every worker builds at once with at
+  ///     least 1 job, so it bounds a configured count too.
+  public static func count(
+    configured: Int?, cores: Int, mutants: Int, buildJobs: BuildJobs? = nil
+  ) -> Int {
+    let width = width(cores: cores, buildJobs: buildJobs)
+    let wanted = configured ?? min(width - 1, (mutants + 1) / 2, defaultCeiling)
+    return max(1, min(wanted, mutants, buildJobs?.count ?? wanted))
+  }
+
+  /// Compile jobs for each of `workers`, so together they stay within the cores and `buildJobs`.
+  public static func jobsEach(workers: Int, cores: Int, buildJobs: BuildJobs? = nil) -> Int {
+    max(1, width(cores: cores, buildJobs: buildJobs) / max(1, workers))
+  }
+
+  private static func width(cores: Int, buildJobs: BuildJobs?) -> Int {
+    min(cores, buildJobs?.count ?? cores)
   }
 }
