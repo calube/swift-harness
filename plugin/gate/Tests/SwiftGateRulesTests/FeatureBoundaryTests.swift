@@ -83,6 +83,68 @@ struct FeatureBoundaryTests {
     #expect(result.findings.compactMap(\.line) == [17])
   }
 
+  @Test("A nested Store shadows only unqualified construction — catches blocking a local cache")
+  func nestedStore() throws {
+    let result = try Self.run(
+      """
+      import SwiftUI
+      import ComposableArchitecture
+      struct Panel: View {
+        struct Store { let initialState: Int }
+        let cache = Store(initialState: 0)
+        let typed: Store = .init(initialState: 0)
+        let store = ComposableArchitecture.Store(initialState: Feed.State()) { Feed() }
+        var body: some View { Text("Feed") }
+      }
+      """)
+    #expect(result.findings.map(\.ruleID) == ["arch.view-store"])
+    #expect(result.findings.compactMap(\.line) == [7])
+  }
+
+  @Test("Only the preview witness is exempt — catches ignoring a provider's production body")
+  func previewWitness() throws {
+    let result = try Self.run(
+      """
+      import SwiftUI
+      import ComposableArchitecture
+      struct Panel: View, PreviewProvider {
+        static var previews: some View {
+          FeedView(store: Store(initialState: Feed.State()) { Feed() })
+        }
+        var body: some View {
+          FeedView(store: Store(initialState: Feed.State()) { Feed() })
+        }
+      }
+      struct LivePanel: View {
+        static var previews: some View {
+          FeedView(store: Store(initialState: Feed.State()) { Feed() })
+        }
+        var body: some View { Self.previews }
+      }
+      """)
+    #expect(result.findings.map(\.ruleID) == ["arch.view-store", "arch.view-store"])
+    #expect(result.findings.compactMap(\.line) == [8, 13])
+  }
+
+  @Test("Contextual initializers use their own binding type — catches missing a typed TCA store")
+  func typedStore() throws {
+    let result = try Self.run(
+      """
+      import SwiftUI
+      import ComposableArchitecture
+      struct Panel: View {
+        let cache: Cache.Store = .init(initialState: 0)
+        let other: Cache = .init(initialState: 0)
+        let store: ComposableArchitecture.Store<Feed.State, Feed.Action> =
+          .init(initialState: Feed.State()) { Feed() }
+        let live: Store<Feed.State, Feed.Action> = .init(initialState: Feed.State()) { Feed() }
+        var body: some View { Text("Feed") }
+      }
+      """)
+    #expect(result.findings.map(\.ruleID) == ["arch.view-store", "arch.view-store"])
+    #expect(result.findings.compactMap(\.line) == [7, 8])
+  }
+
   @Test("Only SwiftUI views own these boundaries — catches unrelated View protocols in TCA files")
   func unrelatedView() throws {
     let result = try Self.run(

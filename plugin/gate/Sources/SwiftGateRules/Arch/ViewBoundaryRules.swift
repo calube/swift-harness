@@ -29,8 +29,9 @@ enum ViewBoundaryRules {
     guard index.imports.contains(where: { $0.path.first?.name.text == "ComposableArchitecture" })
     else { return [] }
     return index.calls.compactMap { call in
-      guard call.arguments.first?.label?.text == "initialState", call.constructs("Store"),
-        enclosingView(call, in: unit) != nil
+      guard call.arguments.first?.label?.text == "initialState",
+        let view = enclosingView(call, in: unit),
+        constructsStore(call, in: view), !inPreviews(call, of: view)
       else { return nil }
       return unit.violation(
         atStartOf: call.calledExpression,
@@ -38,6 +39,58 @@ enum ViewBoundaryRules {
           "Pass a store into the view or scope a parent store. Create the root store in the app entry point."
       )
     }
+  }
+
+  private static func constructsStore(_ call: FunctionCallExprSyntax, in view: any DeclGroupSyntax)
+    -> Bool
+  {
+    if let member = call.calledMember, member.declName.baseName.text == "init", member.base == nil {
+      // Only a direct initializer inherits the binding's type. Nested calls have their own context.
+      guard let clause = call.parent?.as(InitializerClauseSyntax.self),
+        let type = clause.parent?.as(PatternBindingSyntax.self)?.typeAnnotation?.type
+      else { return false }
+      if let qualified = type.as(MemberTypeSyntax.self) {
+        return qualified.name.text == "Store"
+          && qualified.baseType.as(IdentifierTypeSyntax.self)?.name.text == "ComposableArchitecture"
+      }
+      guard type.as(IdentifierTypeSyntax.self)?.name.text == "Store" else { return false }
+    } else {
+      guard call.constructs("Store") else { return false }
+      let callee = call.calledName == "init" ? call.calledMember?.base : call.calledExpression
+      let type = callee?.as(GenericSpecializationExprSyntax.self)?.expression ?? callee
+      if let qualified = type?.as(MemberAccessExprSyntax.self) {
+        return qualified.base?.as(DeclReferenceExprSyntax.self)?.baseName.text
+          == "ComposableArchitecture"
+      }
+    }
+    return !view.memberBlock.members.contains { member in
+      let decl = member.decl
+      return (decl.isProtocol(DeclGroupSyntax.self) || decl.is(TypeAliasDeclSyntax.self))
+        && decl.asProtocol(NamedDeclSyntax.self)?.name.text == "Store"
+    }
+  }
+
+  private static func inPreviews(_ call: FunctionCallExprSyntax, of view: any DeclGroupSyntax)
+    -> Bool
+  {
+    guard
+      view.inheritanceClause?.inheritedTypes.contains(where: {
+        ["PreviewProvider", "SwiftUI.PreviewProvider"].contains($0.type.trimmedDescription)
+      }) == true
+    else { return false }
+
+    var ancestor = call.parent
+    while let node = ancestor, node.id != view.id {
+      if let binding = node.as(PatternBindingSyntax.self),
+        binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.text == "previews",
+        let variable = binding.parent?.parent?.as(VariableDeclSyntax.self),
+        variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.static) })
+      {
+        return true
+      }
+      ancestor = node.parent
+    }
+    return false
   }
 
   /// Stop at the innermost type. App entry points, preview providers and nested helpers do
