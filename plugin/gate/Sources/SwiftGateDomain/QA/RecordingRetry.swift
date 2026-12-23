@@ -19,7 +19,8 @@ public enum RecordingRetry {
   }
 }
 
-/// A kind of final-pass evidence. Closed: the report names it and the run viewer reads it.
+/// A kind of flow evidence besides its steps. Closed: the report names it and the run viewer
+/// reads it.
 public enum QAEvidenceKind: String, Sendable, Equatable, Codable, CaseIterable {
   case video
   case sheet
@@ -28,11 +29,13 @@ public enum QAEvidenceKind: String, Sendable, Equatable, Codable, CaseIterable {
   case trace
   case osLog
   case container
+  /// The folder `[qa] app_files` names, which every flow row owes, final pass or not.
+  case appFiles
   /// A kept XCUITest's activities, which its steps come from.
   case activities
 }
 
-/// Final-pass evidence 1 flow row didn't leave, and why. It never changes the row's result: a
+/// Evidence 1 flow row didn't leave, and why. It never changes the row's result: a
 /// row passes or fails on its assertions alone.
 public struct QAEvidenceGap: Sendable, Equatable, Codable {
   public static let videoUnverifiedRuleID = "qa.video-unverified"

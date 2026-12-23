@@ -137,7 +137,8 @@ struct QARunFlowTests {
 
   static func run(
     _ repo: QARepo, _ simulator: FakeFlowSimulator, events: MemoryEventLog = MemoryEventLog(),
-    atBase: Bool = false, preparedBy: String? = nil, devices: (any QADeviceLending)? = nil
+    atBase: Bool = false, preparedBy: String? = nil, devices: (any QADeviceLending)? = nil,
+    appFiles: AppFilesCollector? = nil
   ) async -> QAReport {
     await QARunRun.run(
       root: repo.root, options: QARunRun.Options(atBase: atBase, preparedBy: preparedBy),
@@ -147,7 +148,8 @@ struct QARunFlowTests {
         scratch: LiveScratchWorktrees(runner: repo.runner, repositoryRoot: repo.root.path),
         events: events, now: { Date(timeIntervalSince1970: 1_800_000_000) },
         runIDSuffix: { 0xf10 }, newEventID: { UUID().uuidString }, timeout: .seconds(120),
-        flows: simulator, pluginRoot: Fixture.checkoutRoot, devices: devices))
+        flows: simulator, pluginRoot: Fixture.checkoutRoot, appFiles: appFiles,
+        devices: devices))
   }
 
   static func simulator(
@@ -264,6 +266,52 @@ struct QARunFlowTests {
     for path in outcome.evidence {
       #expect(FileManager.default.fileExists(atPath: run.appending(path: path).path), "\(path)")
     }
+  }
+
+  @Test(
+    "a flow row keeps the app's own files in its folder and its evidence whether its batch passes or fails, with no finding — catches app logs saved only on a final pass, or lost on the failing flow they would explain",
+    arguments: ["pass", "fail"]
+  )
+  func flowKeepsAppFiles(batch: String) async throws {
+    let repo = try await QARepo()
+    defer { repo.remove() }
+    try Self.plan(repo)
+    let app = try CapturedAppFiles(home: repo.root.appending(path: ".harness/home"))
+    try app.write("network.ndjson", "{}\n")
+    let simulator = try await Self.simulator(repo, batch: batch)
+
+    let report = await Self.run(repo, simulator, appFiles: app.collector)
+
+    let flow = try #require(report.rows.first { $0.layer == .flow })
+    #expect(flow.result == (batch == "pass" ? .pass : .red), "\(flow.message)")
+    let path = try #require(
+      flow.evidence.first { $0.hasSuffix(".flow/\(AppFilesCollector.directory)") })
+    let file = try repo.runDirectory(report).appending(path: "\(path)/network.ndjson")
+    #expect(try String(contentsOf: file, encoding: .utf8) == "{}\n")
+    #expect(!report.findings.contains { $0.ruleID == QAEvidenceGap.evidenceUnsavedRuleID })
+  }
+
+  @Test(
+    "a flow whose app wrote no files still passes on its assertions, with 1 qa.evidence-unsaved nit naming the folder and no app files in its evidence — catches a log that decides a row, or a gap nobody hears about"
+  )
+  func missingAppFilesIsANit() async throws {
+    let repo = try await QARepo()
+    defer { repo.remove() }
+    try Self.plan(repo)
+    let app = try CapturedAppFiles(home: repo.root.appending(path: ".harness/home"))
+    let simulator = try await Self.simulator(repo, batch: "pass")
+
+    let report = await Self.run(repo, simulator, appFiles: app.collector)
+
+    #expect(report.verdict == .green, "\(report.message)")
+    let flow = try #require(report.rows.first { $0.layer == .flow })
+    #expect(flow.result == .pass)
+    #expect(!flow.evidence.contains { $0.hasSuffix("/\(AppFilesCollector.directory)") })
+    #expect(report.findings.map(\.ruleID) == [QAEvidenceGap.evidenceUnsavedRuleID])
+    #expect(report.findings.map(\.severity) == [.nit])
+    let message = try #require(report.findings.first?.message)
+    #expect(message.contains("appFiles not saved"), "\(message)")
+    #expect(message.contains(CapturedAppFiles.folder), "\(message)")
   }
 
   @Test(

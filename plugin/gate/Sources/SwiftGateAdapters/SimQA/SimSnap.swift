@@ -2,8 +2,8 @@ import Foundation
 import SwiftGateDomain
 
 /// What `swiftgate sim snap` does: resolve the run's lease and refuse another worktree's, take a
-/// snapshot, a screenshot and a second snapshot on the run's `agent-device` session, and record
-/// them as the run's next step.
+/// snapshot, a screenshot and a second snapshot on the run's `agent-device` session, copy the
+/// app's own files when the config names them, and record it all as the run's next step.
 public struct SimSnap: Sendable {
   public struct Request: Sendable {
     /// The caller's canonical worktree root.
@@ -32,15 +32,19 @@ public struct SimSnap: Sendable {
     public var leases: SimLeaseStore
     public var isAlive: @Sendable (Int32) -> Bool
     public var clock: SimHoldClock
+    /// Copies the app's own files into each step; `nil` when the config names none.
+    public var appFiles: AppFilesCollector?
 
     public init(
       agentDevice: any AgentDevice, leases: SimLeaseStore,
-      isAlive: @escaping @Sendable (Int32) -> Bool, clock: SimHoldClock
+      isAlive: @escaping @Sendable (Int32) -> Bool, clock: SimHoldClock,
+      appFiles: AppFilesCollector? = nil
     ) {
       self.agentDevice = agentDevice
       self.leases = leases
       self.isAlive = isAlive
       self.clock = clock
+      self.appFiles = appFiles
     }
   }
 
@@ -84,8 +88,9 @@ public struct SimSnap: Sendable {
     }
 
     let store = SimRunStore(simDirectory: request.simDirectory(runID))
+    let bundleID: String
     do {
-      _ = try store.session()
+      bundleID = try store.session().bundleID
     } catch {
       throw SimSnapFailure(rule: .environment, message: error.message, runID: runID)
     }
@@ -109,7 +114,8 @@ public struct SimSnap: Sendable {
       // A read on an exited app fails; only appstate tells that apart from a driver failure.
       if (try? await dependencies.agentDevice.appState(on: target)) == .notRunning {
         throw await recordExit(
-          request, runID: runID, store: store, staging: staging, target: target, start: start)
+          request, runID: runID, bundleID: bundleID, store: store, staging: staging,
+          target: target, start: start)
       }
       store.discard(staging)
       throw Self.failure(error, runID: runID, log: store.agentDeviceLog)
@@ -124,6 +130,8 @@ public struct SimSnap: Sendable {
     }
     let elapsed = dependencies.clock.now() - start
     let settled = SimStep.settled(before: tree, after: after)
+    let files = await copyAppFiles(
+      bundleID: bundleID, staging: staging, target: target, store: store)
 
     let step: SimStep
     do {
@@ -131,21 +139,34 @@ public struct SimSnap: Sendable {
         SimStep(
           n: n, label: request.label, assert: request.assert,
           screenshot: SimStep.screenshotPath(n: n), tree: SimStep.treePath(n: n),
-          settled: settled, elapsedMs: Self.milliseconds(elapsed), appState: appState.simAppState)
+          settled: settled, elapsedMs: Self.milliseconds(elapsed), appState: appState.simAppState,
+          appFiles: files.copied ? SimStep.appFilesPath(n: n) : nil)
       }
     } catch {
       store.discard(staging)
       throw SimSnapFailure(rule: .environment, message: error.message, runID: runID)
     }
-    if appState == .notRunning { throw Self.exited(step, runID: runID) }
-    return SimSnapped(runID: runID, step: step, simDirectory: store.simDirectory.path)
+    if appState == .notRunning { throw Self.exited(step, runID: runID, appFilesGap: files.gap) }
+    return SimSnapped(
+      runID: runID, step: step, simDirectory: store.simDirectory.path, appFilesGap: files.gap)
+  }
+
+  /// Copies the app's own files into `staging`. A copy that fails never stops the step, since the
+  /// step is judged on its tree: the reason goes to the run's log and to whoever called.
+  private func copyAppFiles(
+    bundleID: String, staging: SimStepStaging, target: AgentDeviceTarget, store: SimRunStore
+  ) async -> (copied: Bool, gap: String?) {
+    guard let collector = dependencies.appFiles else { return (false, nil) }
+    let gap = await collector.copy(udid: target.udid, bundleID: bundleID, to: staging.appFiles)
+    if let gap { store.appendLog("sim snap: app files not saved: \(gap)") }
+    return (gap == nil, gap)
   }
 
   /// Records a step for an app that isn't running: a fresh screenshot, no tree, and the state.
   /// Returns the failure to throw: `sim.app-exited` once the step is recorded.
   private func recordExit(
-    _ request: Request, runID: String, store: SimRunStore, staging: SimStepStaging,
-    target: AgentDeviceTarget, start: Duration
+    _ request: Request, runID: String, bundleID: String, store: SimRunStore,
+    staging: SimStepStaging, target: AgentDeviceTarget, start: Duration
   ) async -> SimSnapFailure {
     do {
       try await dependencies.agentDevice.screenshot(to: staging.screenshot.path, on: target)
@@ -155,26 +176,32 @@ public struct SimSnap: Sendable {
       return Self.failure(error, runID: runID, log: store.agentDeviceLog)
     }
     let elapsed = dependencies.clock.now() - start
+    let files = await copyAppFiles(
+      bundleID: bundleID, staging: staging, target: target, store: store)
     do {
       let step = try store.commit(staging, treeJSON: nil) { n in
         SimStep(
           n: n, label: request.label, assert: request.assert,
           screenshot: SimStep.screenshotPath(n: n), tree: nil, settled: nil,
-          elapsedMs: Self.milliseconds(elapsed), appState: .notRunning)
+          elapsedMs: Self.milliseconds(elapsed), appState: .notRunning,
+          appFiles: files.copied ? SimStep.appFilesPath(n: n) : nil)
       }
-      return Self.exited(step, runID: runID)
+      return Self.exited(step, runID: runID, appFilesGap: files.gap)
     } catch {
       store.discard(staging)
       return SimSnapFailure(rule: .environment, message: error.message, runID: runID)
     }
   }
 
-  private static func exited(_ step: SimStep, runID: String) -> SimSnapFailure {
+  private static func exited(_ step: SimStep, runID: String, appFilesGap: String?)
+    -> SimSnapFailure
+  {
     SimSnapFailure(
       rule: .appExited,
       message: "run \(runID) step \(SimStep.stem(step.n)) \"\(step.label)\": the app is not "
         + "running, so it exited or crashed; the step is recorded for sim verify, and sim down "
-        + "copies the crash report into \(SimSession.directoryName)/\(SimCrashReport.directoryName)/",
+        + "copies the crash report into \(SimSession.directoryName)/\(SimCrashReport.directoryName)/"
+        + (appFilesGap.map { "; app files not saved: \($0)" } ?? ""),
       runID: runID)
   }
 

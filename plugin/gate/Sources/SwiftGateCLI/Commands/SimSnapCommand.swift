@@ -36,11 +36,13 @@ struct SimSnapCommand: AsyncParsableCommand {
   func run() async throws {
     let root = URL(filePath: FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
     let state = StateRootResolver.resolve(worktree: root)
+    let runner = LiveProcessRunner()
     let snap = SimSnap(
       dependencies: SimSnap.Dependencies(
-        agentDevice: LiveAgentDevice(runner: LiveProcessRunner()),
+        agentDevice: LiveAgentDevice(runner: runner),
         leases: SimLeaseStore(directory: SimLeaseStore.defaultDirectory()),
-        isAlive: SimulatorClones.processIsAlive, clock: .continuous()))
+        isAlive: SimulatorClones.processIsAlive, clock: .continuous(),
+        appFiles: .configured(worktree: root, runner: runner)))
     let result = await snap.run(
       SimSnap.Request(
         worktree: CanonicalPath.of(root), runID: runID, label: label, assert: assert,

@@ -111,4 +111,50 @@ struct SimRunStoreTests {
     try session.encoded().write(to: simDirectory.appending(path: SimSession.fileName))
     #expect(try store.session() == session)
   }
+
+  @Test(
+    "a commit of a step that keeps app files moves the staged folder beside its tree, and a commit whose app files were never staged throws and leaves no step — catches a step line naming a folder that isn't there"
+  )
+  func commitsAppFiles() throws {
+    defer { try? FileManager.default.removeItem(at: simDirectory.deletingLastPathComponent()) }
+    let store = SimRunStore(simDirectory: simDirectory)
+    let tree = try Fixture.data("AgentDevice/snapshot.stdout")
+    func keepingFiles(_ n: Int) -> SimStep {
+      var step = Self.step(n)
+      step.appFiles = SimStep.appFilesPath(n: n)
+      return step
+    }
+    let staging = try staged(store, bytes: Data("one".utf8))
+    try FileManager.default.createDirectory(
+      at: staging.appFiles, withIntermediateDirectories: true)
+    try Data("log".utf8).write(to: staging.appFiles.appending(path: "log.ndjson"))
+
+    _ = try store.commit(staging, treeJSON: tree, makeStep: keepingFiles)
+
+    let committed = ["001.app-files", "001.png", "001.tree.json"]
+    #expect(entries("steps") == committed)
+    #expect(entries("steps/001.app-files") == ["log.ndjson"])
+
+    let bare = try staged(store, bytes: Data("two".utf8))
+    #expect(throws: SimRunStoreError.self) {
+      try store.commit(bare, treeJSON: tree, makeStep: keepingFiles)
+    }
+    store.discard(bare)
+    #expect(entries("steps") == committed)
+    #expect(try store.steps().map(\.n) == [1])
+  }
+
+  @Test(
+    "a discarded step's staged app files are removed — catches a failed snap leaving a hidden copy behind"
+  )
+  func discardRemovesAppFiles() throws {
+    defer { try? FileManager.default.removeItem(at: simDirectory.deletingLastPathComponent()) }
+    let store = SimRunStore(simDirectory: simDirectory)
+    let staging = try staged(store, bytes: Data("png".utf8))
+    try FileManager.default.createDirectory(
+      at: staging.appFiles, withIntermediateDirectories: true)
+    try #require(entries("steps").count == 2)
+    store.discard(staging)
+    #expect(entries("steps").isEmpty)
+  }
 }

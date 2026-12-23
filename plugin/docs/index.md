@@ -27,6 +27,7 @@ into a committed file.
 | Staging 1 requirement's adopted checks in a checkout for a flow repair with `qa stage`, and why it refuses | [`simulator-qa-stage.md`](simulator-qa-stage.md) |
 | How T3 turns each kept XCUITest flow into a qa.flow record with its video | [`simulator-qa-kept-flows.md`](simulator-qa-kept-flows.md) |
 | Judging a simulator run's steps with `swiftgate sim verify`, or ending it with `sim down` | [`simulator-qa-sim.md`](simulator-qa-sim.md) |
+| Keeping the log and trace files an app writes as evidence of each `sim snap` step and `qa run` flow, with `[qa] app_files` | [`simulator-qa-app-files.md`](simulator-qa-app-files.md) |
 | Which controls `sim verify`'s accessibility rules judge, in an owned repository or a brownfield clone | [`simulator-qa-audit.md`](simulator-qa-audit.md) |
 | Seeing a build run as 1 page (`swiftgate report --html`, `swiftgate view`), or emitting a span with `swiftgate events span` | [`run-viewer.md`](run-viewer.md) |
 | Knowing when a saved report is final, or what a live page polls and calls not written yet | [`run-viewer-live.md`](run-viewer-live.md) |

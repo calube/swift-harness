@@ -106,7 +106,8 @@ public struct EvidenceCollector: Sendable {
       do {
         try await agentDevice.logStream(.stop, on: target)
         let log = try await agentDevice.logs(on: target)
-        try Self.copy(URL(filePath: log), to: directory.appending(path: Self.appLogFileName))
+        try EvidenceCopy.replace(
+          URL(filePath: log), to: directory.appending(path: Self.appLogFileName))
         saved.insert(.appLog)
       } catch let error as AgentDeviceError {
         gaps[.appLog] = "logs: \(error.message)"
@@ -134,10 +135,12 @@ public struct EvidenceCollector: Sendable {
     case .failure(let why):
       gaps[.osLog] = why.reason
     }
-    switch await container(device) {
+    switch await EvidenceXcrun(runner: runner).dataContainer(
+      udid: device.target.udid, bundleID: device.bundleID)
+    {
     case .success(let path):
       do {
-        try Self.copy(
+        try EvidenceCopy.replace(
           URL(filePath: path, directoryHint: .isDirectory),
           to: directory.appending(path: Self.containerDirectory, directoryHint: .isDirectory))
         saved.insert(.container)
@@ -166,16 +169,13 @@ public struct EvidenceCollector: Sendable {
     case .container: containerDirectory
     case .video: FinalPassRecorder.videoFileName
     case .sheet: FinalPassRecorder.sheetFileName
+    case .appFiles: AppFilesCollector.directory
     case .activities: XCUITestFlowRecorder.activitiesFileName
     }
   }
 
-  struct Unsaved: Error {
-    let reason: String
-  }
-
   /// `log show` for the app's subsystem, which apps name after their bundle id, since `sim up`.
-  private func osLog(_ device: QAEvidenceDevice) async -> Result<Data, Unsaved> {
+  private func osLog(_ device: QAEvidenceDevice) async -> Result<Data, EvidenceUnsaved> {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
@@ -184,42 +184,9 @@ public struct EvidenceCollector: Sendable {
       "--debug", "--predicate", "subsystem == \"\(device.bundleID)\"", "--start",
       formatter.string(from: device.since),
     ]
-    switch await xcrun(arguments) {
+    switch await EvidenceXcrun(runner: runner).run(arguments) {
     case .success(let output): return .success(output.stdout.bytes)
-    case .failure(let why): return .failure(Unsaved(reason: "log show: \(why.reason)"))
+    case .failure(let why): return .failure(EvidenceUnsaved(reason: "log show: \(why.reason)"))
     }
-  }
-
-  private func container(_ device: QAEvidenceDevice) async -> Result<String, Unsaved> {
-    let arguments = ["simctl", "get_app_container", device.target.udid, device.bundleID, "data"]
-    switch await xcrun(arguments) {
-    case .success(let output):
-      let path = output.stdout.text.trimmingCharacters(in: .whitespacesAndNewlines)
-      return path.isEmpty
-        ? .failure(Unsaved(reason: "get_app_container printed no path")) : .success(path)
-    case .failure(let why): return .failure(Unsaved(reason: "get_app_container: \(why.reason)"))
-    }
-  }
-
-  private func xcrun(_ arguments: [String]) async -> Result<ProcessOutput, Unsaved> {
-    let output: ProcessOutput
-    do {
-      output = try await runner.run(
-        ProcessInvocation(executable: "xcrun", arguments: arguments, timeout: .seconds(120)))
-    } catch {
-      return .failure(Unsaved(reason: "\(error)"))
-    }
-    guard output.status.isSuccess else {
-      let stderr = output.stderr.text.split(whereSeparator: \.isNewline).prefix(2)
-      return .failure(Unsaved(reason: "\(output.status): \(stderr.joined(separator: " "))"))
-    }
-    return .success(output)
-  }
-
-  /// Copies a file or a folder, replacing what is there.
-  private static func copy(_ source: URL, to destination: URL) throws {
-    let files = FileManager.default
-    if files.fileExists(atPath: destination.path) { try files.removeItem(at: destination) }
-    try files.copyItem(at: source, to: destination)
   }
 }

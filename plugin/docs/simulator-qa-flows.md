@@ -58,6 +58,7 @@ Each flow row writes `qa/<NN>-<requirement>.flow/` in the run directory:
 | `batch.json` | the batch's `--json` output as printed |
 | `flow.json` | the flow record |
 | `sim/` | the session, the step log, each step's PNG and tree, and `sim verify`'s report |
+| `app-files/` | the app's own files, when `[qa] app_files` names their folder ([app files](simulator-qa-app-files.md)) |
 | `lint.txt` | the lint output, when the lint stopped the row |
 
 The record is also 1 `qa.flow` event:

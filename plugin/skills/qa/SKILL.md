@@ -115,6 +115,9 @@ One flow at a time, so this session holds at most 1 device:
    "$SG" sim verify <runID> --json
    ```
 
+   When a step's `appFiles` in `sim/steps.ndjson` names a folder, read the app's own logs there to
+   explain a finding; they never pass or fail a step.
+
    Keep `verdict`, `stepCount` and `findings[]` (`rule`, `step`, `path`, `message`). The run's
    `sim/report.json` holds the same.
 

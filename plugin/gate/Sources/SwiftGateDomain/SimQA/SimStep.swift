@@ -3,10 +3,10 @@ import Foundation
 /// One line of `sim/steps.ndjson`: what `sim snap` captured at one point of a QA run.
 ///
 /// Encoded as one JSON object with exactly the keys `n`, `label`, `screenshot`, `tree`,
-/// `elapsedMs` and, when set, `assert`, `target`, `settled` and `appState`. Only a step whose
-/// `appState` is `notRunning` may omit `tree`: an exited app has no tree to capture. Any other
-/// key, a missing key, an unknown app state, or an empty string fails decoding: `sim verify` judges
-/// the run from these lines, so a line it can't fully read must stop it rather than pass.
+/// `elapsedMs` and, when set, `assert`, `target`, `settled`, `appState` and `appFiles`. Only a step
+/// whose `appState` is `notRunning` may omit `tree`: an exited app has no tree to capture. Any
+/// other key, a missing key, an unknown app state, or an empty string fails decoding: `sim verify`
+/// judges the run from these lines, so a line it can't fully read must stop it rather than pass.
 public struct SimStep: Sendable, Equatable {
   /// The step log, inside the run's `sim/` folder.
   public static let logFileName = "steps.ndjson"
@@ -36,10 +36,13 @@ public struct SimStep: Sendable, Equatable {
   /// The app's state after the step's captures; `nil` in a step log written before `sim snap`
   /// recorded it.
   public var appState: SimAppState?
+  /// The copy of the app's own evidence folder at this step, relative to the run's `sim/` folder;
+  /// `nil` when `[qa] app_files` is unset or the copy failed.
+  public var appFiles: String?
 
   public init(
     n: Int, label: String, assert: String?, screenshot: String, tree: String?, settled: Bool?,
-    elapsedMs: Int, appState: SimAppState? = nil, target: String? = nil
+    elapsedMs: Int, appState: SimAppState? = nil, target: String? = nil, appFiles: String? = nil
   ) {
     self.n = n
     self.label = label
@@ -50,6 +53,7 @@ public struct SimStep: Sendable, Equatable {
     self.settled = settled
     self.elapsedMs = elapsedMs
     self.appState = appState
+    self.appFiles = appFiles
   }
 
   /// `001` for step 1: at least 3 digits, so names sort in step order up to 999.
@@ -68,6 +72,11 @@ public struct SimStep: Sendable, Equatable {
     "\(directoryName)/\(stem(n)).tree.json"
   }
 
+  /// `steps/<NNN>.app-files`.
+  public static func appFilesPath(n: Int) -> String {
+    "\(directoryName)/\(stem(n)).app-files"
+  }
+
   /// Whether two `snapshot --json` outputs hold the same elements; `nil` when either doesn't
   /// parse.
   public static func settled(before: Data, after: Data) -> Bool? {
@@ -79,6 +88,7 @@ public struct SimStep: Sendable, Equatable {
 
   static let keys: Set<String> = [
     "n", "label", "assert", "target", "screenshot", "tree", "settled", "elapsedMs", "appState",
+    "appFiles",
   ]
 
   /// One JSON object with sorted keys and no trailing newline.
@@ -91,6 +101,7 @@ public struct SimStep: Sendable, Equatable {
     if let target { object["target"] = target }
     if let settled { object["settled"] = settled }
     if let appState { object["appState"] = appState.rawValue }
+    if let appFiles { object["appFiles"] = appFiles }
     // Strings, integers and a boolean always encode.
     return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
   }
@@ -153,7 +164,7 @@ public struct SimStep: Sendable, Equatable {
       n: try integer("n", minimum: 1), label: try required("label"), assert: try text("assert"),
       screenshot: try required("screenshot"), tree: tree, settled: settled,
       elapsedMs: try integer("elapsedMs", minimum: 0), appState: appState,
-      target: try text("target"))
+      target: try text("target"), appFiles: try text("appFiles"))
   }
 
   /// Every line of a step log in order. An empty log has no steps; a blank line, a line that
@@ -266,20 +277,25 @@ public struct SimSnapped: Sendable, Equatable {
   public var step: SimStep
   /// The run's `sim/` folder, absolute.
   public var simDirectory: String
+  /// Why the step has no copy of the app's own files; `nil` when it has one or none was asked for.
+  public var appFilesGap: String?
 
-  public init(runID: String, step: SimStep, simDirectory: String) {
+  public init(runID: String, step: SimStep, simDirectory: String, appFilesGap: String? = nil) {
     self.runID = runID
     self.step = step
     self.simDirectory = simDirectory
+    self.appFilesGap = appFilesGap
   }
 
-  /// `{schemaVersion, verdict, runID, n, label, screenshot, tree, settled}`, with `screenshot`
-  /// and `tree` absolute and `settled` `null` when unknown.
+  /// `{schemaVersion, verdict, runID, n, label, screenshot, tree, settled, appFiles, appFilesGap}`,
+  /// with `screenshot`, `tree` and `appFiles` absolute, `settled` `null` when unknown, and
+  /// `appFiles` and `appFilesGap` both `null` when `[qa] app_files` is unset.
   public func json() -> Data {
     let object: [String: Any] = [
       "schemaVersion": SimSession.schemaVersion, "verdict": Verdict.green.rawValue,
       "runID": runID, "n": step.n, "label": step.label, "screenshot": path(step.screenshot),
       "tree": step.tree.map(path) ?? NSNull(), "settled": step.settled ?? NSNull(),
+      "appFiles": step.appFiles.map(path) ?? NSNull(), "appFilesGap": appFilesGap ?? NSNull(),
     ]
     // Strings, integers, a boolean and null always encode.
     return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
@@ -294,6 +310,8 @@ public struct SimSnapped: Sendable, Equatable {
       }
     return "sim snap: run \(runID) step \(SimStep.stem(step.n)) \"\(step.label)\", \(settle); "
       + "screenshot \(path(step.screenshot)), tree \(step.tree.map(path) ?? "none")"
+      + (step.appFiles.map { ", app files \(path($0))" } ?? "")
+      + (appFilesGap.map { "; app files not saved: \($0)" } ?? "")
   }
 
   private func path(_ relative: String) -> String {

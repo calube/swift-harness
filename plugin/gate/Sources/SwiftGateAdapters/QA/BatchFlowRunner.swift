@@ -448,6 +448,7 @@ public actor QAFlowRunner {
   private let recorder: FinalPassRecorder?
   private let hold: QAFlowDeviceHold?
   private let frames: any VideoFrameReading
+  private let appFiles: AppFilesCollector?
   /// The tree whose rows have asked for the shared device, once 1 has.
   private var heldIn: URL?
   private var flowRecords: [Int: QAFlowRecord] = [:]
@@ -462,16 +463,19 @@ public actor QAFlowRunner {
   ///   - hold: the device every row borrows in turn, held until ``finish()``; `nil` brings a
   ///     device up for each row.
   ///   - frames: reads a recorded check's screenshot from the flow's video.
+  ///   - appFiles: copies the app's own files into every row's folder once its batch ends; `nil`
+  ///     when the config names none.
   public init(
     simulator: any QAFlowSimulating, finalPass: QAFinalPass? = nil,
     recorder: FinalPassRecorder? = nil, hold: QAFlowDeviceHold? = nil,
-    frames: any VideoFrameReading = AVVideoFrames()
+    frames: any VideoFrameReading = AVVideoFrames(), appFiles: AppFilesCollector? = nil
   ) {
     self.simulator = simulator
     self.finalPass = finalPass
     self.recorder = recorder
     self.hold = hold
     self.frames = frames
+    self.appFiles = appFiles
   }
 
   /// Gives back the device the rows shared, in the tree they ran in. Returns what went wrong,
@@ -496,7 +500,7 @@ public actor QAFlowRunner {
   /// The flow records of the rows that reached a batch, by row.
   public var records: [Int: QAFlowRecord] { flowRecords }
 
-  /// The final-pass evidence each flow row didn't leave, in row order.
+  /// The final-pass evidence and app files each flow row didn't leave, in row order.
   public var gaps: [QAEvidenceGap] { evidenceGaps }
 
   /// - Parameter state: runs the requirement's state rows with the device's variables, while the
@@ -582,6 +586,10 @@ public actor QAFlowRunner {
         stepsFile: row.stepsFile, on: target, store: store, flowDirectory: row.directory)
       record = batch.record
     }
+    // Before the state rows, which may change what the app stored.
+    if let saved = await saveAppFiles(row, target: target, store: store) {
+      finalFiles.append(saved)
+    }
     let video = record.video.map { _ in
       row.directory.appending(path: FinalPassRecorder.videoFileName)
     }
@@ -640,6 +648,28 @@ public actor QAFlowRunner {
       (result, message) = (verdict.result, verdict.message)
     }
     return outcome(result, message + Self.suffix((videoNote.map { [$0] } ?? []) + notes))
+  }
+
+  /// Copies the app's own files into the row's folder, whatever the batch showed. Returns their
+  /// run-relative path; a copy that fails is kept as a gap and never changes the row's result.
+  private func saveAppFiles(_ row: QAFlowRow, target: AgentDeviceTarget, store: SimRunStore) async
+    -> String?
+  {
+    guard let appFiles else { return nil }
+    let gap: String?
+    do {
+      gap = await appFiles.copy(
+        udid: target.udid, bundleID: try store.session().bundleID,
+        to: row.directory.appending(
+          path: AppFilesCollector.directory, directoryHint: .isDirectory))
+    } catch {
+      gap = "the run's \(SimSession.fileName) doesn't read, so nothing names the app: \(error)"
+    }
+    if let gap {
+      evidenceGaps.append(QAEvidenceGap(row: row.row, kind: .appFiles, reason: gap))
+      return nil
+    }
+    return "\(row.relativeDirectory)/\(AppFilesCollector.directory)"
   }
 
   /// The row's batch inside a recording and its logs: the outcome, the record with its video and

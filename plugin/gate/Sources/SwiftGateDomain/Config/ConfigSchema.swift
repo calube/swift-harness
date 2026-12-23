@@ -126,11 +126,12 @@ public enum ConfigSchema {
     let path = "qa"
     guard let table = reader.table(root, path, at: "") else { return QAConfig() }
     reader.rejectUnknownKeys(
-      in: table, at: path, allowed: ["session_timeout_minutes", "accessibility_ids"])
+      in: table, at: path, allowed: ["session_timeout_minutes", "accessibility_ids", "app_files"])
     return QAConfig(
       sessionTimeoutMinutes: reader.integer(table, "session_timeout_minutes", at: path)
         ?? QAConfig.defaultSessionTimeoutMinutes,
-      accessibilityIDs: reader.string(table, "accessibility_ids", at: path))
+      accessibilityIDs: reader.string(table, "accessibility_ids", at: path),
+      appFiles: reader.string(table, "app_files", at: path))
   }
 
   private static func readProve(_ reader: inout Reader, _ root: [String: ConfigValue])

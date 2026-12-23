@@ -52,6 +52,8 @@ enum QARunRun {
     var pluginRoot: URL?
     /// What `--final` adds around each flow.
     var finalPass: QAFinalPass?
+    /// Copies the app's own files out of each flow row's device; `nil` when the config names none.
+    var appFiles: AppFilesCollector? = nil
     /// Reads the result bundle an `xcode` area's `test:` row writes.
     var xcresults: any XcresultReader = LiveXcresultReader(runner: LiveProcessRunner())
     /// Clones of the simulator a `test:` row's `xcodebuild test` names; `nil` runs the command on
@@ -399,7 +401,7 @@ enum QARunRun {
           simulator: simulator, finalPass: options.final ? dependencies.finalPass : nil,
           recorder: options.after != nil && !options.atBase
             ? dependencies.finalPass?.recorder.withoutWaiting() : nil,
-          hold: hold)
+          hold: hold, appFiles: dependencies.appFiles)
       })
 
     // Each row's qa.setup, qa.flow and qa.check go out as the row ends, so a watcher sees the
@@ -1433,6 +1435,7 @@ struct QARunCommand: AsyncParsableCommand {
               lock: FileCountingLock(name: FinalPassRecorder.lockName, capacity: 1),
               clock: .continuous())),
           evidence: EvidenceCollector(agentDevice: agentDevice, runner: runner)),
+        appFiles: .configured(worktree: root, runner: runner),
         testDevices: LiveTestDeviceLeases(runner: runner),
         deadline: QARunDeadline.earlier(
           await QARunRun.deadline(root: root, runner: runner, final: final), bound),

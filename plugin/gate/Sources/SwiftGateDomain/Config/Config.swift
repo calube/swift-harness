@@ -333,6 +333,16 @@ public struct Config: Sendable, Equatable {
     if let accessibilityIDs = qa.accessibilityIDs {
       requireText(accessibilityIDs, "qa.accessibility_ids")
     }
+    if let appFiles = qa.appFiles {
+      let allowed =
+        "a folder relative to the app's data container, such as "
+        + "\"Library/Application Support/Diagnostics\""
+      if appFiles.split(separator: "/").contains(".") {
+        issues.append(.outOfRange(path: "qa.app_files", value: appFiles, allowed: allowed))
+      } else {
+        requireRepoRelativePath(appFiles, "qa.app_files", allowed: allowed)
+      }
+    }
     for (index, path) in prove.productionPaths.enumerated() {
       let fieldPath = "prove.production_paths[\(index)]"
       let allowed = "a path relative to the git toplevel, such as \"contracts/\""
@@ -465,12 +475,17 @@ public struct QAConfig: Sendable, Equatable {
   /// Repo-relative Swift file declaring `enum AccessibilityID: String`, whose raw values are every
   /// identifier the app sets; `nil` when the repository declares none.
   public let accessibilityIDs: String?
+  /// Folder the app writes its own evidence to, relative to its data container; `sim snap` and
+  /// `qa run` copy it into the run. `nil` copies none.
+  public let appFiles: String?
 
   public init(
-    sessionTimeoutMinutes: Int = Self.defaultSessionTimeoutMinutes, accessibilityIDs: String? = nil
+    sessionTimeoutMinutes: Int = Self.defaultSessionTimeoutMinutes, accessibilityIDs: String? = nil,
+    appFiles: String? = nil
   ) {
     self.sessionTimeoutMinutes = sessionTimeoutMinutes
     self.accessibilityIDs = accessibilityIDs
+    self.appFiles = appFiles
   }
 }
 

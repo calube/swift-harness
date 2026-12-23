@@ -12,7 +12,7 @@ Flow files and validation rows (`qa lint`, `qa run`, `qa adopt`) are in
 | Command | What it does |
 |---|---|
 | `sim up [--scenario <name>] [--json]` | holds a simulator, builds and installs the app scheme, and opens it in a `[[scenarios]]` scenario; live dependencies without `--scenario` |
-| `sim snap <label> [--assert <text>] [<runID>] [--json]` | captures a screenshot and accessibility tree as the run's next step |
+| `sim snap <label> [--assert <text>] [<runID>] [--json]` | captures a screenshot and accessibility tree as the run's next step, plus the app's own files when the config [names them](simulator-qa-app-files.md) |
 | `sim verify [<runID>] [--json]` | judges the run's recorded steps: GREEN, RED or BLOCKED |
 | `sim down [<runID>] [--json]` | closes the run's session, deletes its simulator and frees its slot |
 | `sim hold --run <runID> [--owner-pid <pid>] [--timeout-minutes <n>]` | holds 1 slot and device for a run; `sim up` starts it, and you don't run it yourself |
