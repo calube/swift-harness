@@ -100,12 +100,19 @@ public struct LiveXcodebuild: Xcodebuild {
     do {
       output = try await runner.run(invocation)
     } catch {
+      if case .timedOut(_, _, let stdout, let stderr) = error {
+        writeLog(stdout: stdout, stderr: stderr, to: logPath)
+      }
       throw .runner(error)
     }
-    let log = output.stdout.text + "\n--- stderr ---\n" + output.stderr.text
-    // The log is a diagnostic; failing to write it must not change the verdict.
-    try? Data(log.utf8).write(to: URL(filePath: logPath))
+    writeLog(stdout: output.stdout, stderr: output.stderr, to: logPath)
     return output.status
+  }
+
+  /// The log is a diagnostic; failing to write it must not change the verdict.
+  private func writeLog(stdout: CapturedStream, stderr: CapturedStream, to logPath: String) {
+    let log = stdout.text + "\n--- stderr ---\n" + stderr.text
+    try? Data(log.utf8).write(to: URL(filePath: logPath))
   }
 
   public func version() async throws(XcodebuildError) -> String {

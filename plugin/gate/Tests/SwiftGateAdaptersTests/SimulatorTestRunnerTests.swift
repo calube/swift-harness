@@ -13,8 +13,9 @@ struct SimulatorTestRunnerTests {
   ]
 
   /// Every `simctl` and `xcodebuild` call of one run, in order, each as `tool verb scheme`.
-  private func calls(buildExit: Int32 = 0) async throws -> (
-    calls: [String], invocations: [ProcessInvocation], results: [SimulatorJobResult]
+  private func calls(buildExit: Int32 = 0, buildTimesOut: Bool = false) async throws -> (
+    calls: [String], invocations: [ProcessInvocation], results: [SimulatorJobResult],
+    buildLog: String?
   ) {
     let root = TestTemporaryDirectory.root.appending(
       path: "swiftgate-sim-runner-\(UUID().uuidString)")
@@ -26,6 +27,11 @@ struct SimulatorTestRunnerTests {
       switch invocation.arguments.dropFirst().first {
       case "list": ProcessOutput(status: .exited(0), stdout: list)
       case "clone": ProcessOutput(status: .exited(0), stdout: clone)
+      case "build-for-testing" where buildTimesOut:
+        throw .timedOut(
+          executable: invocation.executable, after: .seconds(2700),
+          stdout: CapturedStream(bytes: Data("Compiling Stuck.swift".utf8)),
+          stderr: CapturedStream())
       case "build-for-testing": ProcessOutput(status: .exited(buildExit))
       default: ProcessOutput(status: .exited(0))
       }
@@ -45,7 +51,9 @@ struct SimulatorTestRunnerTests {
       let scheme = arguments.firstIndex(of: "-scheme").map { " " + arguments[$0 + 1] } ?? ""
       return arguments.prefix(2).joined(separator: " ") + scheme
     }
-    return (calls, runner.invocations, results)
+    let log = try? String(
+      contentsOf: root.appending(path: "t3/\(Self.jobs[0].name).build.log"), encoding: .utf8)
+    return (calls, runner.invocations, results, log)
   }
 
   @Test(
@@ -90,5 +98,28 @@ struct SimulatorTestRunnerTests {
     #expect(
       run.results.allSatisfy { if case .ran = $0 { true } else { false } } && run.results.count == 2
     )
+  }
+
+  @Test(
+    "a build that hits its time limit deletes the clone without booting it — catches a stuck compiler holding the simulator slot for a second limit"
+  )
+  func timedOutBuild() async throws {
+    let run = try await calls(buildTimesOut: true)
+
+    #expect(
+      run.calls == [
+        "simctl list", "simctl clone", "xcodebuild build-for-testing A",
+        "simctl shutdown", "simctl delete",
+      ])
+    #expect(run.results.map(\.job) == Self.jobs)
+    #expect(
+      run.results.allSatisfy {
+        if case .notRun(_, let reason) = $0 {
+          reason.hasPrefix("xcodebuild could not run") && reason.contains("timedOut")
+        } else {
+          false
+        }
+      })
+    #expect(run.buildLog?.contains("Compiling Stuck.swift") == true)
   }
 }

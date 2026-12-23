@@ -117,11 +117,12 @@ public struct SimulatorClones: Sendable {
 
   /// Runs `body` against a booted clone of the base device, then shuts the clone down and deletes
   /// it whether `body` returns, throws, or is cancelled. `beforeBoot` gets the clone while it is
-  /// still off, for work that needs only its UDID.
+  /// still off, for work that needs only its UDID; when it throws, the clone never boots.
   ///
-  /// Throws ``SimulatorCloneError`` when no clone could be provided, or whatever `body` threw.
+  /// Throws ``SimulatorCloneError`` when no clone could be provided, or whatever `beforeBoot` or
+  /// `body` threw.
   public func withClone<T: Sendable>(
-    beforeBoot: @Sendable (SimulatorDevice) async -> Void = { _ in },
+    beforeBoot: @Sendable (SimulatorDevice) async throws -> Void = { _ in },
     _ body: @Sendable (SimulatorDevice) async throws -> T
   ) async throws -> T {
     let lease: LockLease?
@@ -136,7 +137,7 @@ public struct SimulatorClones: Sendable {
     let watch = self.watch?(clone.udid)
     let result: Result<T, any Error>
     do {
-      await beforeBoot(clone)
+      try await beforeBoot(clone)
       try await simctlCall { () async throws(SimctlError) in try await simctl.boot(clone.udid) }
       result = .success(try await body(clone))
     } catch {

@@ -5,9 +5,10 @@ import SwiftGateDomain
 public protocol SimulatorDeviceProvider: Sendable {
   func withDevice<T: Sendable>(_ body: @Sendable (SimulatorDevice) async throws -> T)
     async throws -> T
-  /// As above, with `beforeBoot` run first on the device a provider still has to boot.
+  /// As above, with `beforeBoot` run first on the device a provider still has to boot. When it
+  /// throws, `body` never runs.
   func withDevice<T: Sendable>(
-    beforeBoot: @Sendable (SimulatorDevice) async -> Void,
+    beforeBoot: @Sendable (SimulatorDevice) async throws -> Void,
     _ body: @Sendable (SimulatorDevice) async throws -> T
   ) async throws -> T
 }
@@ -15,11 +16,11 @@ public protocol SimulatorDeviceProvider: Sendable {
 extension SimulatorDeviceProvider {
   /// For a provider whose device is booted already.
   public func withDevice<T: Sendable>(
-    beforeBoot: @Sendable (SimulatorDevice) async -> Void,
+    beforeBoot: @Sendable (SimulatorDevice) async throws -> Void,
     _ body: @Sendable (SimulatorDevice) async throws -> T
   ) async throws -> T {
     try await withDevice { device in
-      await beforeBoot(device)
+      try await beforeBoot(device)
       return try await body(device)
     }
   }
@@ -33,7 +34,7 @@ extension SimulatorClones: SimulatorDeviceProvider {
   }
 
   public func withDevice<T: Sendable>(
-    beforeBoot: @Sendable (SimulatorDevice) async -> Void,
+    beforeBoot: @Sendable (SimulatorDevice) async throws -> Void,
     _ body: @Sendable (SimulatorDevice) async throws -> T
   ) async throws -> T {
     try await withClone(beforeBoot: beforeBoot, body)
@@ -94,8 +95,8 @@ public struct SimulatorTestRunner: Sendable {
       path: tier.rawValue.lowercased(), directoryHint: .isDirectory)
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     do {
-      let compile: @Sendable (SimulatorDevice) async -> Void = { device in
-        await build(jobs, device: device, directory: directory, recording: recording)
+      let compile: @Sendable (SimulatorDevice) async throws -> Void = { device in
+        try await build(jobs, device: device, directory: directory, recording: recording)
       }
       return try await devices.withDevice(beforeBoot: compile) { device in
         var results: [SimulatorJobResult] = []
@@ -108,17 +109,21 @@ public struct SimulatorTestRunner: Sendable {
       }
     } catch let error as SimulatorCloneError {
       return jobs.map { .notRun(job: $0, reason: Self.describe(error)) }
+    } catch let error as XcodebuildError {
+      return jobs.map { .notRun(job: $0, reason: error.message) }
     } catch {
       return jobs.map { .notRun(job: $0, reason: "simulator: \(error)") }
     }
   }
 
-  /// Not evidence: the test run meets a build error again and puts it in the result bundle.
+  /// A build that fails is not evidence: the test run meets the error again and puts it in the
+  /// result bundle. An `xcodebuild` that never finishes throws, since the test run would only hold
+  /// the simulator slot for a second time limit.
   private func build(
     _ jobs: [SimulatorJob], device: SimulatorDevice, directory: URL, recording: SnapshotRecording
-  ) async {
+  ) async throws(XcodebuildError) {
     for job in jobs {
-      _ = try? await xcodebuild.buildForTesting(
+      _ = try await xcodebuild.buildForTesting(
         request(job, device: device, directory: directory, recording: recording),
         logPath: directory.appending(path: "\(job.name).build.log").path)
     }
