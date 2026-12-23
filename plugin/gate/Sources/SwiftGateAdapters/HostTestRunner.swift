@@ -47,8 +47,14 @@ public struct HostTestRunner: Sendable {
   private let root: URL
   private let maxConcurrentPackages: Int
 
-  /// - Parameter root: the worktree root the package paths are relative to.
-  public init(swiftPM: any SwiftPM, root: URL, maxConcurrentPackages: Int = 2) {
+  /// - Parameters:
+  ///   - root: the worktree root the package paths are relative to.
+  ///   - buildJobs: the limit `swiftPM` builds each package with. Packages then run one at a time,
+  ///     since the limit is on the whole run and not on each of its builds.
+  public init(
+    swiftPM: any SwiftPM, root: URL, maxConcurrentPackages: Int = 2,
+    buildJobs: BuildJobs? = BuildJobsScope.current
+  ) {
     self.swiftPM = swiftPM
     self.root = CanonicalPath.url(root)
     self.maxConcurrentPackages = max(1, maxConcurrentPackages)

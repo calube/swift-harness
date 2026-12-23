@@ -14,6 +14,7 @@ enum MutateCheck {
     /// `--jobs`: overrides `[mutation] max_workers` and the default cap.
     let workers: Int?
     var cores = ProcessInfo.processInfo.activeProcessorCount
+    var buildJobs = BuildJobsScope.current
     let timeout: MutantTimeout
 
     static func live(root: URL, git: any Git, workers: Int? = nil) -> Environment {
@@ -139,12 +140,14 @@ enum MutateCheck {
       jobs.flatMap(\.selections), root: environment.root)
     let workers = MutationWorkers.count(
       configured: environment.workers ?? config.mutation.maxWorkers, cores: environment.cores,
-      mutants: jobs.count { !$0.selections.isEmpty })
+      mutants: jobs.count { !$0.selections.isEmpty }, buildJobs: environment.buildJobs)
     let run = await MutationRunner(
       scratch: environment.scratch,
       // Every worker builds at once, and SwiftPM's default is a job per core, so without a share
       // the machine runs `workers` times as many compilers as it has cores.
-      toolchain: environment.toolchain.sharing(jobs: max(1, environment.cores / workers)),
+      toolchain: environment.toolchain.sharing(
+        jobs: MutationWorkers.jobsEach(
+          workers: workers, cores: environment.cores, buildJobs: environment.buildJobs)),
       workers: workers, timeout: environment.timeout
     ).run(
       jobs,

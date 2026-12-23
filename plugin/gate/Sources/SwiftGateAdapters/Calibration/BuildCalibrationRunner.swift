@@ -452,7 +452,9 @@ struct Sandbox {
       environment["LLVM_PROFILE_FILE"] = directory.appending(path: "profile-%p.profraw").path
       output = try await tools.run(
         ProcessInvocation(
-          executable: "swift", arguments: ["test", "--xunit-output", xunit],
+          executable: "swift",
+          arguments: ["test", "--xunit-output", xunit]
+            + (BuildJobsScope.current?.swiftPMArguments ?? []),
           environmentOverlay: environment, workingDirectory: judge.path, timeout: timeout))
     } catch {
       throw .blocked("swift test didn't finish: \(error)")

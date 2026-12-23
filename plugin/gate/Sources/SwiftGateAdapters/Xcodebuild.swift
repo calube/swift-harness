@@ -38,12 +38,24 @@ public protocol Xcodebuild: Sendable {
 public struct LiveXcodebuild: Xcodebuild {
   private let runner: any ProcessRunner
   private let testTimeout: Duration
+  private let buildJobs: BuildJobs?
 
   /// A cold package build plus a simulator test run takes minutes; a wedged one is killed well
   /// before a session gives up on it.
-  public init(runner: any ProcessRunner, testTimeout: Duration = .seconds(45 * 60)) {
+  ///
+  /// - Parameter buildJobs: the most compile jobs a build runs; `nil` leaves Xcode's default of
+  ///   one per core.
+  public init(
+    runner: any ProcessRunner, testTimeout: Duration = .seconds(45 * 60),
+    buildJobs: BuildJobs? = BuildJobsScope.current
+  ) {
     self.runner = runner
     self.testTimeout = testTimeout
+    self.buildJobs = buildJobs
+  }
+
+  private func arguments(_ request: [String]) -> [String] {
+    ["xcodebuild"] + request + (buildJobs?.xcodebuildArguments ?? [])
   }
 
   public func test(_ request: XcodebuildTestRequest, logPath: String)
@@ -53,7 +65,7 @@ public struct LiveXcodebuild: Xcodebuild {
     do {
       output = try await runner.run(
         ProcessInvocation(
-          executable: "/usr/bin/xcrun", arguments: ["xcodebuild"] + request.arguments,
+          executable: "/usr/bin/xcrun", arguments: arguments(request.arguments),
           environmentOverlay: request.environment.mapValues { Optional($0) },
           workingDirectory: request.workingDirectory, timeout: testTimeout))
     } catch {
@@ -72,7 +84,7 @@ public struct LiveXcodebuild: Xcodebuild {
     do {
       output = try await runner.run(
         ProcessInvocation(
-          executable: "/usr/bin/xcrun", arguments: ["xcodebuild"] + request.arguments,
+          executable: "/usr/bin/xcrun", arguments: arguments(request.arguments),
           timeout: testTimeout))
     } catch {
       throw .runner(error)
