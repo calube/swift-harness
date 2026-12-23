@@ -45,7 +45,7 @@ public struct SimulatorClones: Sendable {
     isAlive: @escaping @Sendable (Int32) -> Bool = SimulatorClones.processIsAlive,
     makeToken: @escaping @Sendable () -> String = SimulatorClones.randomToken,
     lockTimeout: Duration = .seconds(30 * 60), releaseClaims: ClaimRelease? = nil,
-    sweepLeases: LeaseSweep? = nil, notes: NoteSink? = nil
+    sweepLeases: LeaseSweep? = nil, notes: NoteSink? = nil, watch: CloneWatch.Start? = nil
   ) {
     self.simctl = simctl
     self.lock = lock
