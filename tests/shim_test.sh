@@ -133,7 +133,11 @@ touch "$work/project/.swiftgate.toml"
 wait_for_background_build() {
   for _ in $(seq 1 600); do
     ls "$cache"/building-* >/dev/null 2>&1 || return 0
-    pgrep -f "$work/repo/plugin/" >/dev/null 2>&1 || return 1
+    if ! pgrep -f "$work/repo/plugin/" >/dev/null 2>&1; then
+      # A build that ended between the two looks also removed its lock.
+      ! ls "$cache"/building-* >/dev/null 2>&1
+      return
+    fi
     sleep 1
   done
   return 1

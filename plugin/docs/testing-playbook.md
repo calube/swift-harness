@@ -54,11 +54,9 @@ crash trace, rerun `swift test` yourself.
 
 | `SWIFTGATE_MACHINE_LOCK` | Effect |
 |---|---|
-| unset or empty | Builds and test runs start at once |
-| an absolute file path | Each `swift build`, `swift test` and `xcodebuild` action, and the build of swiftgate itself, waits its turn for an exclusive `flock` on the file, so runs of separate sessions go one at a time. `lockf -k <file> <command>` takes the same lock. After 30 minutes the run is blocked (exit 2). Hooks and brownfield commands don't take it |
+| unset or empty | Builds and test runs start at once. A caller already holding the lock starts `swiftgate` this way |
+| an absolute file path | Each `swift build`, `swift test`, `xcodebuild` action and build of swiftgate itself waits for an exclusive `flock` on the file, as `lockf -k <file> <command>` does. After 30 minutes the run is blocked (exit 2). Hooks and brownfield commands don't take it |
 | anything else | Exit 2 |
-
-A caller that holds the lock itself clears the variable for the `swiftgate` it starts.
 
 `prove`, `stress` and `reach` cover host (T1) tests only. At `ready`, `check` notes that
 simulator prove and stress did not run, and that note never reads as green.
