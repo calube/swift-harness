@@ -5,6 +5,24 @@ import SwiftGateDomain
 public protocol SimulatorDeviceProvider: Sendable {
   func withDevice<T: Sendable>(_ body: @Sendable (SimulatorDevice) async throws -> T)
     async throws -> T
+  /// As above, with `beforeBoot` run first on the device a provider still has to boot.
+  func withDevice<T: Sendable>(
+    beforeBoot: @Sendable (SimulatorDevice) async -> Void,
+    _ body: @Sendable (SimulatorDevice) async throws -> T
+  ) async throws -> T
+}
+
+extension SimulatorDeviceProvider {
+  /// For a provider whose device is booted already.
+  public func withDevice<T: Sendable>(
+    beforeBoot: @Sendable (SimulatorDevice) async -> Void,
+    _ body: @Sendable (SimulatorDevice) async throws -> T
+  ) async throws -> T {
+    try await withDevice { device in
+      await beforeBoot(device)
+      return try await body(device)
+    }
+  }
 }
 
 extension SimulatorClones: SimulatorDeviceProvider {
@@ -12,6 +30,13 @@ extension SimulatorClones: SimulatorDeviceProvider {
     async throws -> T
   {
     try await withClone(body)
+  }
+
+  public func withDevice<T: Sendable>(
+    beforeBoot: @Sendable (SimulatorDevice) async -> Void,
+    _ body: @Sendable (SimulatorDevice) async throws -> T
+  ) async throws -> T {
+    try await withClone(beforeBoot: beforeBoot, body)
   }
 }
 
@@ -29,6 +54,9 @@ public enum SimulatorJobResult: Sendable, Equatable {
 
 /// Runs simulator jobs one after another on a single clone: a clone boot costs tens of seconds,
 /// and `xcodebuild` already parallelises within a job.
+///
+/// Every job compiles before the clone boots. A booting simulator starts over a hundred processes,
+/// and beside a build that loads every core both take longer.
 public struct SimulatorTestRunner: Sendable {
   private let devices: any SimulatorDeviceProvider
   private let xcodebuild: any Xcodebuild
@@ -66,7 +94,10 @@ public struct SimulatorTestRunner: Sendable {
       path: tier.rawValue.lowercased(), directoryHint: .isDirectory)
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     do {
-      return try await devices.withDevice { device in
+      let compile: @Sendable (SimulatorDevice) async -> Void = { device in
+        await build(jobs, device: device, directory: directory, recording: recording)
+      }
+      return try await devices.withDevice(beforeBoot: compile) { device in
         var results: [SimulatorJobResult] = []
         for job in jobs {
           results.append(
@@ -82,6 +113,17 @@ public struct SimulatorTestRunner: Sendable {
     }
   }
 
+  /// Not evidence: the test run meets a build error again and puts it in the result bundle.
+  private func build(
+    _ jobs: [SimulatorJob], device: SimulatorDevice, directory: URL, recording: SnapshotRecording
+  ) async {
+    for job in jobs {
+      _ = try? await xcodebuild.buildForTesting(
+        request(job, device: device, directory: directory, recording: recording),
+        logPath: directory.appending(path: "\(job.name).build.log").path)
+    }
+  }
+
   private func runOne(
     _ job: SimulatorJob, tier: Tier, device: SimulatorDevice, directory: URL,
     recording: SnapshotRecording
@@ -89,16 +131,11 @@ public struct SimulatorTestRunner: Sendable {
     let bundle = directory.appending(path: "\(job.name).xcresult")
     // `xcodebuild` refuses to overwrite a bundle, and an old one must never stand in for this run.
     try? FileManager.default.removeItem(at: bundle)
-    let derivedData = Self.derivedDataPath(root: root, job: job)
-    try? FileManager.default.createDirectory(at: derivedData, withIntermediateDirectories: true)
-    let request = XcodebuildTestRequest(
-      container: container(job.container), scheme: job.scheme, destinationUDID: device.udid,
-      derivedDataPath: derivedData.path, resultBundlePath: bundle.path,
-      onlyTesting: job.onlyTesting, recording: recording)
     let run: XcodebuildTestRun
     do throws(XcodebuildError) {
       run = try await xcodebuild.test(
-        request, logPath: directory.appending(path: "\(job.name).xcodebuild.log").path)
+        request(job, device: device, directory: directory, recording: recording),
+        logPath: directory.appending(path: "\(job.name).xcodebuild.log").path)
     } catch {
       return .notRun(job: job, reason: error.message)
     }
@@ -114,6 +151,18 @@ public struct SimulatorTestRunner: Sendable {
         tier: tier, testTargets: job.targets, succeeded: run.status.isSuccess,
         testResults: contents.testResults, buildResults: contents.buildResults,
         testSourceFiles: sourceFiles(for: job), repositoryRoot: root.path, recording: recording))
+  }
+
+  private func request(
+    _ job: SimulatorJob, device: SimulatorDevice, directory: URL, recording: SnapshotRecording
+  ) -> XcodebuildTestRequest {
+    let derivedData = Self.derivedDataPath(root: root, job: job)
+    try? FileManager.default.createDirectory(at: derivedData, withIntermediateDirectories: true)
+    return XcodebuildTestRequest(
+      container: container(job.container), scheme: job.scheme, destinationUDID: device.udid,
+      derivedDataPath: derivedData.path,
+      resultBundlePath: directory.appending(path: "\(job.name).xcresult").path,
+      onlyTesting: job.onlyTesting, recording: recording)
   }
 
   private func container(_ container: SimulatorJob.Container) -> XcodebuildContainer {

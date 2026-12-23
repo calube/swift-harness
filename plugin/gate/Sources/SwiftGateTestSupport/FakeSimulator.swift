@@ -51,6 +51,10 @@ public final class FakeXcodebuild: Xcodebuild {
     return buildStatus
   }
 
+  public func buildForTesting(_ request: XcodebuildTestRequest, logPath: String)
+    async throws(XcodebuildError) -> ExitStatus
+  { buildStatus }
+
   public func test(_ request: XcodebuildTestRequest, logPath: String)
     async throws(XcodebuildError) -> XcodebuildTestRun
   {

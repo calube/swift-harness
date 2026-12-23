@@ -86,6 +86,17 @@ public struct XcodebuildTestRequest: Sendable, Equatable {
     return arguments
   }
 
+  /// ``arguments`` for a build alone. The result bundle is left to the test run, which needs the
+  /// path unused.
+  public var buildArguments: [String] {
+    var arguments = self.arguments
+    arguments[0] = "build-for-testing"
+    if let bundle = arguments.firstIndex(of: "-resultBundlePath") {
+      arguments.removeSubrange(bundle...(bundle + 1))
+    }
+    return arguments
+  }
+
   /// `xcodebuild` forwards `TEST_RUNNER_`-prefixed variables to the test process with the prefix
   /// removed; the unprefixed one covers tools that read the build environment.
   public var environment: [String: String] {
