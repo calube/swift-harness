@@ -94,7 +94,11 @@ struct SimulatorTestRunnerTests {
   func failedBuild() async throws {
     let run = try await calls(buildExit: 65)
 
-    #expect(run.calls.filter { $0.hasPrefix("xcodebuild test") }.count == 2)
+    #expect(
+      run.calls.filter { $0.hasPrefix("xcodebuild ") } == [
+        "xcodebuild build-for-testing A", "xcodebuild build-for-testing B",
+        "xcodebuild test A", "xcodebuild test B",
+      ])
     #expect(
       run.results.allSatisfy { if case .ran = $0 { true } else { false } } && run.results.count == 2
     )
