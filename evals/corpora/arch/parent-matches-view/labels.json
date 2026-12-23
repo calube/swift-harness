@@ -1,0 +1,7 @@
+{
+  "kind": "positive",
+  "expect": [
+    "arch.child-view-action"
+  ],
+  "source": "A3"
+}

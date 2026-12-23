@@ -1,0 +1,7 @@
+{
+  "kind": "positive",
+  "expect": [
+    "arch.view-dependency"
+  ],
+  "source": "A5"
+}
