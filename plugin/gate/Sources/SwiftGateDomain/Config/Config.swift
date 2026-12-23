@@ -1,7 +1,7 @@
 import Foundation
 
 /// A repository's `.swiftgate.toml`, validated. Every instance satisfies the cross-field rules in
-/// ``Config/init(xcode:appScheme:packages:simulator:pyramid:flows:mutation:budgets:clients:modules:judge:docs:plan:buildPresets:profile:exclude:telemetry:scenarios:qa:)``;
+/// ``Config/init(xcode:appScheme:packages:simulator:pyramid:flows:mutation:budgets:clients:modules:judge:docs:plan:buildPresets:profile:exclude:telemetry:scenarios:qa:prove:)``;
 /// there is no way to hold a `Config` that silently disables a rule.
 public struct Config: Sendable, Equatable {
   /// Where the config lives, relative to the repository root.
@@ -40,6 +40,7 @@ public struct Config: Sendable, Equatable {
   /// `sim up --scenario` may launch.
   public let scenarios: [Scenario]
   public let qa: QAConfig
+  public let prove: ProveConfig
 
   public init(
     xcode: String,
@@ -60,13 +61,14 @@ public struct Config: Sendable, Equatable {
     exclude: [String] = [],
     telemetry: TelemetryConfig = TelemetryConfig(),
     scenarios: [Scenario] = [],
-    qa: QAConfig = QAConfig()
+    qa: QAConfig = QAConfig(),
+    prove: ProveConfig = ProveConfig()
   ) throws(ConfigValidationError) {
     let issues = Self.invariantIssues(
       xcode: xcode, appScheme: appScheme, packages: packages, simulator: simulator,
       pyramid: pyramid, flows: flows, mutation: mutation, budgets: budgets, clients: clients,
       modules: modules, judge: judge, docs: docs, plan: plan, buildPresets: buildPresets,
-      profile: profile, exclude: exclude, scenarios: scenarios, qa: qa)
+      profile: profile, exclude: exclude, scenarios: scenarios, qa: qa, prove: prove)
     if !issues.isEmpty { throw ConfigValidationError(issues: issues) }
     self.xcode = xcode
     self.appScheme = appScheme
@@ -87,6 +89,7 @@ public struct Config: Sendable, Equatable {
     self.telemetry = telemetry
     self.scenarios = scenarios
     self.qa = qa
+    self.prove = prove
   }
 
   /// The preset a repository with no `[harness] profile` builds with.
@@ -112,7 +115,7 @@ public struct Config: Sendable, Equatable {
     pyramid: PyramidConfig, flows: [Flow], mutation: MutationConfig, budgets: Budgets,
     clients: ClientsConfig, modules: [ModuleOverride], judge: JudgeConfig, docs: DocsConfig,
     plan: PlanConfig, buildPresets: [String: BuildPreset], profile: String?, exclude: [String],
-    scenarios: [Scenario], qa: QAConfig
+    scenarios: [Scenario], qa: QAConfig, prove: ProveConfig
   ) -> [ConfigIssue] {
     var issues: [ConfigIssue] = []
     func requireText(_ value: String, _ path: String) {
@@ -330,6 +333,15 @@ public struct Config: Sendable, Equatable {
     if let accessibilityIDs = qa.accessibilityIDs {
       requireText(accessibilityIDs, "qa.accessibility_ids")
     }
+    for (index, path) in prove.productionPaths.enumerated() {
+      let fieldPath = "prove.production_paths[\(index)]"
+      let allowed = "a path relative to the git toplevel, such as \"contracts/\""
+      if path.split(separator: "/").contains(".") {
+        issues.append(.outOfRange(path: fieldPath, value: path, allowed: allowed))
+      } else {
+        requireRepoRelativePath(path, fieldPath, allowed: allowed)
+      }
+    }
 
     issues += presetIssues(buildPresets)
     if let profile { requireText(profile, "harness.profile") }
@@ -501,6 +513,24 @@ public struct TelemetryConfig: Sendable, Equatable {
 
   public init(enabled: Bool = true) {
     self.enabled = enabled
+  }
+}
+
+/// `[prove]`: what `prove` reverts besides the module graph's production source.
+public struct ProveConfig: Sendable, Equatable {
+  /// Files and folders that tests guard, such as an API contract, relative to the git toplevel:
+  /// a contract shared with a server usually sits above the directory that holds the config. A
+  /// `test-support` module with tests of its own goes here too.
+  public let productionPaths: [String]
+
+  public init(productionPaths: [String] = []) {
+    self.productionPaths = productionPaths
+  }
+
+  /// Whether toplevel-relative `path` is one of ``productionPaths`` or inside one.
+  public func isProductionPath(_ path: String) -> Bool {
+    let components = path.split(separator: "/")
+    return productionPaths.contains { components.starts(with: $0.split(separator: "/")) }
   }
 }
 

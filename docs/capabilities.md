@@ -35,7 +35,7 @@ behind each one. The [README](../README.md) has the highlights. Rule ids live in
 
 | Command | What it proves |
 |---|---|
-| `prove` | Each new or changed host test fails on an assertion with the source change reverted. A test that only compiles against new API is `prove.compile-only` |
+| `prove` | Each new or changed host test fails on an assertion with the source change reverted. A test that only compiles against new API is `prove.compile-only`. `[prove] production_paths` reverts data that contract tests guard |
 | `mutate` | Tests kill mutants (negated conditions, shifted boundaries, default returns, removed calls) on the changed Core, client and Live lines |
 | `reach` | Each new or changed test, run alone with coverage, reaches the module it claims to test |
 | `stress` | New and changed tests pass N runs in a row |

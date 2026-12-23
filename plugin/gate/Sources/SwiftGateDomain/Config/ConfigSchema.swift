@@ -16,7 +16,7 @@ public enum ConfigSchema {
       allowed: [
         "schema", "xcode", "app_scheme", "packages", "simulator", "pyramid", "flows", "mutation",
         "budgets", "clients", "modules", "judge", "docs", "plan", "build", "harness", "exclude",
-        "telemetry", "scenarios", "qa",
+        "telemetry", "scenarios", "qa", "prove",
       ])
 
     if let schema = reader.integer(root, "schema", at: "", required: true),
@@ -44,6 +44,7 @@ public enum ConfigSchema {
     let telemetry = readTelemetry(&reader, root)
     let scenarios = readScenarios(&reader, root)
     let qa = readQA(&reader, root)
+    let prove = readProve(&reader, root)
 
     // A key that failed to read was replaced by a placeholder; rule violations on that placeholder
     // (or anything under it) would only restate the read issue.
@@ -57,7 +58,7 @@ public enum ConfigSchema {
       xcode: xcode, appScheme: appScheme, packages: packages, simulator: simulator,
       pyramid: pyramid, flows: flows, mutation: mutation, budgets: budgets, clients: clients,
       modules: modules, judge: judge, docs: docs, plan: plan, buildPresets: buildPresets,
-      profile: profile, exclude: exclude, scenarios: scenarios, qa: qa
+      profile: profile, exclude: exclude, scenarios: scenarios, qa: qa, prove: prove
     ).filter { !restatesReadIssue($0) }
     let issues = reader.issues + invariantIssues
     if !issues.isEmpty { throw ConfigValidationError(issues: issues) }
@@ -66,7 +67,8 @@ public enum ConfigSchema {
       xcode: xcode, appScheme: appScheme, packages: packages, simulator: simulator,
       pyramid: pyramid, flows: flows, mutation: mutation, budgets: budgets, clients: clients,
       modules: modules, judge: judge, docs: docs, plan: plan, buildPresets: buildPresets,
-      profile: profile, exclude: exclude, telemetry: telemetry, scenarios: scenarios, qa: qa)
+      profile: profile, exclude: exclude, telemetry: telemetry, scenarios: scenarios, qa: qa,
+      prove: prove)
   }
 
   private static func readSimulator(_ reader: inout Reader, _ root: [String: ConfigValue])
@@ -129,6 +131,16 @@ public enum ConfigSchema {
       sessionTimeoutMinutes: reader.integer(table, "session_timeout_minutes", at: path)
         ?? QAConfig.defaultSessionTimeoutMinutes,
       accessibilityIDs: reader.string(table, "accessibility_ids", at: path))
+  }
+
+  private static func readProve(_ reader: inout Reader, _ root: [String: ConfigValue])
+    -> ProveConfig
+  {
+    let path = "prove"
+    guard let table = reader.table(root, path, at: "") else { return ProveConfig() }
+    reader.rejectUnknownKeys(in: table, at: path, allowed: ["production_paths"])
+    return ProveConfig(
+      productionPaths: reader.stringArray(table, "production_paths", at: path) ?? [])
   }
 
   private static func readMutation(_ reader: inout Reader, _ root: [String: ConfigValue])

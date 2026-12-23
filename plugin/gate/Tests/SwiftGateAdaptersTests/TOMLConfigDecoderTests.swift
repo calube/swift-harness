@@ -543,6 +543,48 @@ struct TOMLConfigDecoderTests {
   }
 
   @Test(
+    "[prove] production_paths names files and folders, matched whole by path component, and is empty by default — catches a contract folder claiming its longer-named neighbour, or one written without its slash matching nothing"
+  )
+  func proveProductionPaths() throws {
+    let prove = try decoder.decode(
+      Self.minimal + """
+        [prove]
+        production_paths = ["contracts/", "api/schema.json", "server/fixtures"]
+        """
+    ).prove
+
+    #expect(prove.productionPaths == ["contracts/", "api/schema.json", "server/fixtures"])
+    let paths = [
+      "contracts/v1/user.json", "api/schema.json", "server/fixtures/a.json",
+      "contracts-old/user.json", "api/schema.json.bak", "app/contracts/user.json",
+    ]
+    #expect(
+      paths.filter(prove.isProductionPath) == [
+        "contracts/v1/user.json", "api/schema.json", "server/fixtures/a.json",
+      ])
+    let unset = try decoder.decode(Self.minimal).prove
+    #expect(unset.productionPaths == [])
+    #expect(!unset.isProductionPath("contracts/v1/user.json"))
+  }
+
+  @Test(
+    "an absolute, escaping, dotted or blank production path and an unknown [prove] key are errors naming the key — catches a path that silently matches nothing, so prove never reverts the contract"
+  )
+  func proveProductionPathsMustBeRelative() {
+    let found = issues(
+      Self.minimal + """
+        [prove]
+        production_paths = ["/abs", "../up", "./contracts", " "]
+        production_path = "contracts"
+        """)
+    #expect(
+      found.map(\.path) == [
+        "prove.production_path", "prove.production_paths[0]", "prove.production_paths[1]",
+        "prove.production_paths[2]", "prove.production_paths[3]",
+      ])
+  }
+
+  @Test(
     "plan bounds out of range are errors — catches a zero wave width or inverted size bounds reaching the scheduler"
   )
   func planBoundsRange() {

@@ -903,7 +903,9 @@ ran with `HOME=<scratch>/home SWIFTGATE_CACHE_DIR=<scratch>/cache SWIFTGATE_BUIL
 the scratch home `/HOME`, the checkout's `plugin` directory `/PLUGIN`. `single-dry-run.stdout`,
 `single-stamped.swiftgate.toml` and `two-dry-run.stdout` hold the stamped config template, so a
 second capture on 2026-10-05 (Xcode 26.2) with the same commands replaced them when the template's
-comments and preset names changed; the other files keep the first capture.
+comments and preset names changed, and a third on 2026-12-22 (Xcode 26.2) when it gained the
+`[prove]` comment block. The third ran on a Mac with no `iPhone 17` simulator on iOS 26.2, so
+bootstrap stamped `iPhone 16`. The other files keep the first capture.
 
 | File | Capture |
 |---|---|
