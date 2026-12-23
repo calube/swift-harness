@@ -130,8 +130,8 @@ enum ChangedTestChecks {
     var derivedData = GateDerivedData.none
     let (result, milliseconds) = await GateRun.timed {
       await proveUntimed(
-        environment, graph: graph, base: base, proofBases: proofBases, context: context,
-        derivedData: &derivedData)
+        environment, graph: graph, config: config, base: base, proofBases: proofBases,
+        context: context, derivedData: &derivedData)
     }
     context.steps.record(
       .prove, tier: .t1, milliseconds: milliseconds, verdict: result.judgement.verdict,
@@ -142,8 +142,8 @@ enum ChangedTestChecks {
   /// - Parameter derivedData: set from the selected packages' build directories before the
   ///   change's own run builds them.
   private static func proveUntimed(
-    _ environment: Environment, graph: ModuleGraph, base: String, proofBases: [String],
-    context: GateRun.Context, derivedData: inout GateDerivedData
+    _ environment: Environment, graph: ModuleGraph, config: ProveConfig, base: String,
+    proofBases: [String], context: GateRun.Context, derivedData: inout GateDerivedData
   ) async -> SummarizedJudgement {
     let selection: Selection
     switch await select(environment, graph: graph, base: base) {
@@ -175,7 +175,7 @@ enum ChangedTestChecks {
     } catch {
       return .blocked(ProofRules.noEvidenceRuleID, "git: \(error)")
     }
-    let (reverted, copied) = partition(changed, prefix: prefix, graph: graph)
+    let (reverted, copied) = partition(changed, prefix: prefix, graph: graph, config: config)
     guard !reverted.isEmpty else {
       return .note(
         "prove: no production source changed since \(base), so there is nothing to revert")
@@ -277,20 +277,33 @@ enum ChangedTestChecks {
   }
 
   /// Splits toplevel-relative `changed` paths into the production source `prove` reverts and the
-  /// rest, which keeps the change: tests, manifests, resources and config. A path outside the
-  /// module graph (no Package.swift target claims it) is production input too when it's data the
-  /// harness ships and its own commands read — a stamped template, a self-test seed — so it
-  /// reverts alongside the Swift sources instead of silently keeping the change under test.
-  static func partition(_ changed: [String], prefix: String, graph: ModuleGraph)
-    -> (reverted: [String], copied: [String])
-  {
+  /// rest, which keeps the change: tests and their support modules, manifests, resources and
+  /// config. A path outside the module graph (no Package.swift target claims it) is production
+  /// input too when it's data the harness ships and its own commands read — a stamped template, a
+  /// self-test seed — so it reverts alongside the Swift sources instead of silently keeping the
+  /// change under test. `config` names more production input, anywhere in the repository, except
+  /// a test target's Swift sources: reverting those would leave no test to run.
+  static func partition(
+    _ changed: [String], prefix: String, graph: ModuleGraph, config: ProveConfig
+  ) -> (reverted: [String], copied: [String]) {
     var reverted: [String] = []
     var copied: [String] = []
     for path in changed {
-      guard path.hasPrefix(prefix) else { continue }
+      let isNamed = config.isProductionPath(path)
+      guard path.hasPrefix(prefix) else {
+        // The scratch tree already holds HEAD's copy of a file outside this project.
+        if isNamed { reverted.append(path) }
+        continue
+      }
       let relative = String(path.dropFirst(prefix.count))
-      let module = graph.module(containingFile: relative)
-      let isProduction = module.map { !isTestModule($0) } ?? isProductionResource(relative)
+      let isProduction =
+        switch graph.module(containingFile: relative)?.role {
+        case .tests: isNamed && !relative.hasSuffix(".swift")
+        // Tests call their support modules, so reverting one would only stop them compiling.
+        case .testSupport: isNamed
+        case nil: isNamed || isProductionResource(relative)
+        case .core, .ui, .client, .clientLive, .app: true
+        }
       if isProduction { reverted.append(path) } else { copied.append(path) }
     }
     return (reverted, copied)
@@ -342,11 +355,6 @@ enum ChangedTestChecks {
       }
     }
     return selection.packages.compactMap { last[$0.packagePath] }
-  }
-
-  private static func isTestModule(_ module: Module) -> Bool {
-    if case .tests = module.role { return true }
-    return false
   }
 
   /// Non-Swift files outside the module graph that still count as production input a changed

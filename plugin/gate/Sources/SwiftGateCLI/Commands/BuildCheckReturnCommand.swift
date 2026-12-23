@@ -496,19 +496,19 @@ enum BuildCheckReturnRun {
           + "tip \(tip), so its tests can't be built as the branch holds them")
     }
     let swiftPM = ScopeResolution.liveSwiftPM(root: worktree)
-    let graph: ModuleGraph
+    let repository: ConfiguredRepository.Loaded
     switch await ConfiguredRepository.load(root: worktree, swiftPM: swiftPM, command: command) {
     case .failed(let outcome):
       warnings.append(
         "the task worktree's module graph can't be loaded (\(outcome)), so its tests weren't "
           + "built at the proof bases")
       return nil
-    case .loaded(let loaded): graph = loaded.graph
+    case .loaded(let loaded): repository = loaded
     }
     let environment = ChangedTestChecks.Environment.live(
       root: worktree, git: worktreeGit, swiftPM: swiftPM)
     let selection: ChangedTestChecks.Selection
-    switch await ChangedTestChecks.select(environment, graph: graph, base: head) {
+    switch await ChangedTestChecks.select(environment, graph: repository.graph, base: head) {
     case .failure(let reason): throw Blocked("selecting the task's tests: \(reason.text)")
     case .success(let found): selection = found
     }
@@ -522,7 +522,7 @@ enum BuildCheckReturnRun {
       reverted =
         ChangedTestChecks.partition(
           try await worktreeGit.changedFiles(from: planSurface, to: tip), prefix: prefix,
-          graph: graph
+          graph: repository.graph, config: repository.config.prove
         ).reverted
     } catch {
       throw Blocked("listing the task branch's changes since the plan surface: \(error)")

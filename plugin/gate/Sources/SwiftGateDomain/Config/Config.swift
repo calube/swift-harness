@@ -68,7 +68,7 @@ public struct Config: Sendable, Equatable {
       xcode: xcode, appScheme: appScheme, packages: packages, simulator: simulator,
       pyramid: pyramid, flows: flows, mutation: mutation, budgets: budgets, clients: clients,
       modules: modules, judge: judge, docs: docs, plan: plan, buildPresets: buildPresets,
-      profile: profile, exclude: exclude, scenarios: scenarios, qa: qa)
+      profile: profile, exclude: exclude, scenarios: scenarios, qa: qa, prove: prove)
     if !issues.isEmpty { throw ConfigValidationError(issues: issues) }
     self.xcode = xcode
     self.appScheme = appScheme
@@ -115,7 +115,7 @@ public struct Config: Sendable, Equatable {
     pyramid: PyramidConfig, flows: [Flow], mutation: MutationConfig, budgets: Budgets,
     clients: ClientsConfig, modules: [ModuleOverride], judge: JudgeConfig, docs: DocsConfig,
     plan: PlanConfig, buildPresets: [String: BuildPreset], profile: String?, exclude: [String],
-    scenarios: [Scenario], qa: QAConfig
+    scenarios: [Scenario], qa: QAConfig, prove: ProveConfig
   ) -> [ConfigIssue] {
     var issues: [ConfigIssue] = []
     func requireText(_ value: String, _ path: String) {
@@ -333,6 +333,15 @@ public struct Config: Sendable, Equatable {
     if let accessibilityIDs = qa.accessibilityIDs {
       requireText(accessibilityIDs, "qa.accessibility_ids")
     }
+    for (index, path) in prove.productionPaths.enumerated() {
+      let fieldPath = "prove.production_paths[\(index)]"
+      let allowed = "a path relative to the git toplevel, such as \"contracts/\""
+      if path.split(separator: "/").contains(".") {
+        issues.append(.outOfRange(path: fieldPath, value: path, allowed: allowed))
+      } else {
+        requireRepoRelativePath(path, fieldPath, allowed: allowed)
+      }
+    }
 
     issues += presetIssues(buildPresets)
     if let profile { requireText(profile, "harness.profile") }
@@ -510,7 +519,8 @@ public struct TelemetryConfig: Sendable, Equatable {
 /// `[prove]`: what `prove` reverts besides the module graph's production source.
 public struct ProveConfig: Sendable, Equatable {
   /// Files and folders that tests guard, such as an API contract, relative to the git toplevel:
-  /// a contract shared with a server usually sits above the directory that holds the config.
+  /// a contract shared with a server usually sits above the directory that holds the config. A
+  /// `test-support` module with tests of its own goes here too.
   public let productionPaths: [String]
 
   public init(productionPaths: [String] = []) {
@@ -519,7 +529,8 @@ public struct ProveConfig: Sendable, Equatable {
 
   /// Whether toplevel-relative `path` is one of ``productionPaths`` or inside one.
   public func isProductionPath(_ path: String) -> Bool {
-    false
+    let components = path.split(separator: "/")
+    return productionPaths.contains { components.starts(with: $0.split(separator: "/")) }
   }
 }
 

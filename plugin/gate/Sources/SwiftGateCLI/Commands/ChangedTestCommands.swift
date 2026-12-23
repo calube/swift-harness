@@ -7,7 +7,7 @@ extension ChangedTestChecks {
   /// Runs one changed-test check as its own command, reported as the T1 tier.
   static func command(
     root: URL, environment: Environment, name: String, context: GateRun.Context,
-    check: (ModuleGraph) async -> ChangedTestJudgement
+    check: (ConfiguredRepository.Loaded) async -> ChangedTestJudgement
   ) async throws -> GateRunParts {
     let repository: ConfiguredRepository.Loaded
     switch await ConfiguredRepository.load(root: root, swiftPM: environment.swiftPM, command: name)
@@ -15,7 +15,7 @@ extension ChangedTestChecks {
     case .failed(let outcome): return try TestCheck.parts(t1Failure: outcome)
     case .loaded(let loaded): repository = loaded
     }
-    let (judgement, milliseconds) = await GateRun.timed { await check(repository.graph) }
+    let (judgement, milliseconds) = await GateRun.timed { await check(repository) }
     return GateRunParts(
       tiers: [
         try TierResult(
@@ -32,9 +32,10 @@ struct ProveCommand: AsyncParsableCommand {
     abstract: "Red/green proof: new and changed host tests must fail with the source reverted.",
     discussion: """
       Runs the host tests added or edited since the merge base on the change, then in a scratch \
-      git worktree where production source is restored to the merge base (tests, manifests and \
-      resources keep the change). Each test must pass on the change and fail on an assertion \
-      when reverted; failing only to compile is reported as not proven (compile-only). A test \
+      git worktree where production source is restored to the merge base (tests, test-support \
+      modules, manifests and resources keep the change). Data the tests guard, such as an API \
+      contract, is restored too when `[prove] production_paths` names it. Each test must pass \
+      on the change and fail on an assertion when reverted; failing only to compile is reported as not proven (compile-only). A test \
       that only fails to compile is tried again at each --proof-base, an ancestor of HEAD where \
       the API it calls exists without its behavior, and is proven if it fails there on an \
       assertion.
@@ -59,9 +60,10 @@ struct ProveCommand: AsyncParsableCommand {
     ) { context in
       try await ChangedTestChecks.command(
         root: root, environment: environment, name: "prove", context: context
-      ) { graph in
+      ) { repository in
         await ChangedTestChecks.prove(
-          environment, graph: graph, base: base, proofBases: proofBases, context: context)
+          environment, graph: repository.graph, config: repository.config.prove, base: base,
+          proofBases: proofBases, context: context)
       }
     }
   }
@@ -90,9 +92,10 @@ struct StressCommand: AsyncParsableCommand {
     try await GateRun.execute(root: root, format: output.format, command: "stress") { context in
       try await ChangedTestChecks.command(
         root: root, environment: environment, name: "stress", context: context
-      ) { graph in
+      ) { repository in
         await ChangedTestChecks.stress(
-          environment, graph: graph, base: base, iterations: iterations, context: context)
+          environment, graph: repository.graph, base: base, iterations: iterations,
+          context: context)
       }
     }
   }
@@ -114,8 +117,9 @@ struct ReachCommand: AsyncParsableCommand {
     try await GateRun.execute(root: root, format: output.format, command: "reach") { context in
       try await ChangedTestChecks.command(
         root: root, environment: environment, name: "reach", context: context
-      ) { graph in
-        await ChangedTestChecks.reach(environment, graph: graph, base: base, context: context)
+      ) { repository in
+        await ChangedTestChecks.reach(
+          environment, graph: repository.graph, base: base, context: context)
       }
     }
   }

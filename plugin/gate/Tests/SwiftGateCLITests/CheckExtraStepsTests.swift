@@ -57,4 +57,37 @@ struct CheckExtraStepsTests {
         $0.ruleID == ProofRules.noEvidenceRuleID && $0.message.contains("elsewhere")
       })
   }
+
+  @Test(
+    "the config's [prove] production_paths reach prove: a named contract is what its scratch tree reverts — catches a config key check parses and then drops"
+  )
+  func productionPathsReachProve() async throws {
+    let repository = try ProbeRepository(
+      config: ProbeRepository.config + "\n[prove]\nproduction_paths = [\"contracts/\"]\n")
+    defer { repository.remove() }
+    let testFile = "XUnitProbe/Tests/ProbeTests/PassTests.swift"
+    try repository.write(
+      testFile,
+      try String(
+        contentsOf: Fixture.gateDirectory.appending(path: "Fixtures/swifttest/\(testFile)"),
+        encoding: .utf8))
+    let swiftPM = try ProbeRepository.swiftPM(replaying: "pass")
+    let git = FakeGit(
+      changed: [testFile, "contracts/schema.json"], mergeBase: "base",
+      addedSince: [AddedLines(path: testFile, ranges: [1...15])])
+    let scratch = FakeScratchWorktrees(root: repository.root)
+
+    _ = try await CheckRun.run(
+      root: repository.root, tier: .fast, base: "main", extraSteps: [.prove],
+      context: repository.context(),
+      dependencies: CheckRun.Dependencies(
+        root: repository.root, swiftPM: swiftPM, git: git, formatter: FakeSwiftFormatter(),
+        simulator: .fake,
+        changedTests: ChangedTestChecks.Environment(
+          root: repository.root, git: git, swiftPM: swiftPM, scratch: scratch,
+          scratchSwiftPM: { _ in swiftPM })))
+
+    #expect(scratch.requests.map(\.revertedPaths) == [["contracts/schema.json"]])
+    #expect(scratch.requests.map(\.copiedPaths) == [[testFile]])
+  }
 }

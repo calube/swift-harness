@@ -160,7 +160,8 @@ enum CheckRun {
         if tier == .ready || extraSteps.contains(.prove) {
           let proven = try await afterT1("prove", t1Tier) {
             await ChangedTestChecks.prove(
-              environment, graph: graph, base: base, proofBases: proofBases, context: context)
+              environment, graph: graph, config: config.prove, base: base, proofBases: proofBases,
+              context: context)
           }
           t1Tier = proven.tier
           parts.findings += proven.findings

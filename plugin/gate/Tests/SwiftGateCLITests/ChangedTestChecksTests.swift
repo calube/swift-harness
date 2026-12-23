@@ -318,6 +318,80 @@ struct ChangedTestChecksTests {
     #expect(!request.revertedPaths.contains(docPath))
   }
 
+  /// What `prove` reverts and copies for `changed`, in a project at `app/` whose package also has
+  /// the test-support module `ProbeTestSupport`.
+  private func scratchRequest(changed: [String], config: ProveConfig) async throws
+    -> ScratchTreeRequest
+  {
+    let setup = try Setup()
+    defer { setup.remove() }
+    let probe = try ProbeRepository.manifest()
+    let package = PackageManifest(
+      name: probe.name, path: probe.path,
+      targets: probe.targets + [
+        PackageTarget(
+          name: "ProbeTestSupport", type: .library, path: "XUnitProbe/Sources/ProbeTestSupport")
+      ])
+    let graph = try ModuleGraph(
+      packages: [package],
+      config: try Config(
+        xcode: "26.2", appScheme: "Probe", packages: ["XUnitProbe"],
+        simulator: SimulatorConfig(device: "iPhone 17", os: "26.2"),
+        modules: [
+          ModuleOverride(name: "ProbeTestSupport", kind: .testSupport, reason: "shared fixtures")
+        ]))
+    let testFile = "app/\(Self.testFile)"
+    let scratch = FakeScratchWorktrees(root: Setup.recordedRoot)
+    let revertedSwiftPM = try ProbeRepository.swiftPM(replaying: "reverted")
+    let environment = ChangedTestChecks.Environment(
+      root: setup.repository.root,
+      git: FakeGit(
+        changed: [testFile] + changed, mergeBase: "base", prefix: "app/",
+        addedSince: [AddedLines(path: testFile, ranges: [1...15])]),
+      swiftPM: try ProbeRepository.swiftPM(replaying: "pass"), scratch: scratch,
+      scratchSwiftPM: { _ in revertedSwiftPM })
+
+    _ = await ChangedTestChecks.prove(
+      environment, graph: graph, config: config, base: "origin/main",
+      context: setup.repository.context())
+
+    return try #require(scratch.requests.first)
+  }
+
+  @Test(
+    "a changed test-support module keeps the change with the tests that call it — catches every contract test failing prove as compile-only because its helper was reverted"
+  )
+  func testSupportKeepsTheChange() async throws {
+    let support = "app/XUnitProbe/Sources/ProbeTestSupport/Contract.swift"
+
+    let request = try await scratchRequest(
+      changed: ["app/\(Self.sourceFile)", support], config: ProveConfig())
+
+    #expect(request.copiedPaths == ["app/\(Self.testFile)", support])
+    #expect(request.revertedPaths == ["app/\(Self.sourceFile)"])
+  }
+
+  @Test(
+    "a named production path is reverted wherever it sits: above the project, inside it, in a test target's resources or as a support module, but never a test's own Swift source, and an unnamed file above the project is left alone — catches a contract test passing at the base because the contract kept the change"
+  )
+  func namedProductionPathsAreReverted() async throws {
+    let named = [
+      "contracts/schema.json", "app/api/user.json",
+      "app/XUnitProbe/Tests/ProbeTests/Contracts/user.json",
+      "app/XUnitProbe/Sources/ProbeTestSupport/Contract.swift",
+    ]
+
+    let request = try await scratchRequest(
+      changed: named + ["server/main.ts", "app/README.md"],
+      config: ProveConfig(productionPaths: [
+        "contracts/", "app/api", "app/XUnitProbe/Tests",
+        "app/XUnitProbe/Sources/ProbeTestSupport",
+      ]))
+
+    #expect(request.revertedPaths == named)
+    #expect(request.copiedPaths == ["app/\(Self.testFile)", "app/README.md"])
+  }
+
   @Test(
     "a scratch worktree that cannot be made is BLOCKED — catches an environment failure reported as unproven code"
   )

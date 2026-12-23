@@ -25,6 +25,12 @@ os = {{OS}}
 # [clients]
 # vendor_modules = ["FirebaseAnalytics"]
 
+# Data the tests guard, such as an API contract shared with a server. `swiftgate prove` restores it
+# to the merge base with the source, so a test holding existing models to it can fail there. Paths
+# are relative to the git toplevel, which may be above this file.
+# [prove]
+# production_paths = ["contracts/"]
+
 # docs-lint and prose: the routers bootstrap stamps are managed files. Repo-specific anchors,
 # banned phrases (each needs a reason) and per-file word budgets are opt-in. Router and topic
 # default to 400 / 800 words; AGENTS.md defaults to 60 lines; a whole design doc defaults to
