@@ -52,6 +52,14 @@ crash trace, rerun `swift test` yourself.
 | 1 to 999 | The whole run's compile jobs and XCTest processes stay within it: packages test one at a time and `mutate` workers split it. Swift Testing's own parallelism and brownfield commands aren't capped |
 | anything else | Exit 2; a hook warns on stderr and builds with 1 job |
 
+| `SWIFTGATE_MACHINE_LOCK` | Effect |
+|---|---|
+| unset or empty | Builds and test runs start at once |
+| an absolute file path | Each `swift build`, `swift test` and `xcodebuild` action, and the build of swiftgate itself, waits its turn for an exclusive `flock` on the file, so runs of separate sessions go one at a time. `lockf -k <file> <command>` takes the same lock. After 30 minutes the run is blocked (exit 2). Hooks and brownfield commands don't take it |
+| anything else | Exit 2 |
+
+A caller that holds the lock itself clears the variable for the `swiftgate` it starts.
+
 `prove`, `stress` and `reach` cover host (T1) tests only. At `ready`, `check` notes that
 simulator prove and stress did not run, and that note never reads as green.
 

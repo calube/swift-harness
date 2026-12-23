@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import SwiftGateDomain
 import Synchronization
 
 /// Runs processes with `posix_spawn` rather than `Foundation.Process` because the child must lead
@@ -37,7 +38,23 @@ public struct LiveProcessRunner: ProcessRunner {
     self.now = now
   }
 
+  /// A heavy command first waits for ``MachineLockScope``'s lock, when one is bound; the wait is
+  /// not part of the invocation's timeout.
   public func run(_ invocation: ProcessInvocation) async throws(ProcessRunnerError)
+    -> ProcessOutput
+  {
+    guard let lock = MachineLockScope.current,
+      MachineLock.covers(executable: invocation.executable, arguments: invocation.arguments)
+    else { return try await launch(invocation) }
+    // The child runs inside this hold: a `swiftgate` it starts would wait for it forever.
+    var held = invocation
+    held.environmentOverlay.updateValue(nil, forKey: MachineLock.variable)
+    return try await lock.holding(for: invocation.executable) {
+      [held] () async throws(ProcessRunnerError) in try await launch(held)
+    }
+  }
+
+  private func launch(_ invocation: ProcessInvocation) async throws(ProcessRunnerError)
     -> ProcessOutput
   {
     let environment = effectiveEnvironment(overlay: invocation.environmentOverlay)

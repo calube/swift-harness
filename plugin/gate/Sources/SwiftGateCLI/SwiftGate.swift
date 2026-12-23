@@ -44,7 +44,8 @@ struct SwiftGate: AsyncParsableCommand {
   /// Every event names the binary `bin/swiftgate` exec'd, read here once. The hash is cleared
   /// from the environment after, since it names this binary and not one a child process runs.
   /// Every command's builds stay within `SWIFTGATE_BUILD_JOBS`, which stays in the environment so
-  /// a `swiftgate` a child process runs honours it too.
+  /// a `swiftgate` a child process runs honours it too. Its builds and test runs also take the
+  /// lock `SWIFTGATE_MACHINE_LOCK` names.
   static func main() async {
     let buildJobs: BuildJobs?
     switch BuildJobs.entry(
@@ -58,6 +59,18 @@ struct SwiftGate: AsyncParsableCommand {
         Data("swiftgate: \(problem); this hook's builds run \(jobs.count) job\n".utf8))
     case .refuse(let problem):
       FileHandle.standardError.write(Data("swiftgate: \(problem)\n".utf8))
+      Foundation.exit(Verdict.blocked.exitCode)
+    }
+    let machineLock: MachineLockHolder?
+    do throws(MachineLock.Invalid) {
+      machineLock = try MachineLock.read(
+        arguments: Array(CommandLine.arguments.dropFirst()),
+        environment: ProcessInfo.processInfo.environment
+      ).map { lock in
+        MachineLockHolder(lock) { FileHandle.standardError.write(Data("swiftgate: \($0)\n".utf8)) }
+      }
+    } catch {
+      FileHandle.standardError.write(Data("swiftgate: \(error)\n".utf8))
       Foundation.exit(Verdict.blocked.exitCode)
     }
     let binary = GateBinaryReader.read(environment: ProcessInfo.processInfo.environment)
@@ -75,7 +88,9 @@ struct SwiftGate: AsyncParsableCommand {
       })
     await GateBinaryScope.$current.withValue(binary.binary) {
       await BuildJobsScope.$current.withValue(buildJobs) {
-        await JudgeEventScope.bind(scope) { await Self.main(nil) }
+        await MachineLockScope.$current.withValue(machineLock) {
+          await JudgeEventScope.bind(scope) { await Self.main(nil) }
+        }
       }
     }
   }

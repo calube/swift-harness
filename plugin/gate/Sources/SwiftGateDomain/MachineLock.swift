@@ -38,14 +38,33 @@ public struct MachineLock: Sendable, Equatable {
   public static func read(arguments: [String], environment: [String: String])
     throws(Invalid) -> MachineLock?
   {
-    MachineLock(unchecked: "")
+    guard arguments.first != "hook", let value = environment[variable], !value.isEmpty else {
+      return nil
+    }
+    guard let lock = MachineLock(path: value) else { throw Invalid(value: value) }
+    return lock
   }
-
-  private init(unchecked path: String) { self.path = path }
 
   /// Whether a command compiles or tests, which is what loads the machine. A command that only
   /// asks a build tool a question isn't heavy, so it never waits.
   public static func covers(executable: String, arguments: [String]) -> Bool {
-    arguments.isEmpty
+    let name = executable.split(separator: "/").last.map(String.init) ?? ""
+    switch name {
+    case "xcrun":
+      guard let tool = arguments.first, tool != "xcrun" else { return false }
+      return covers(executable: tool, arguments: Array(arguments.dropFirst()))
+    case "swift":
+      guard let subcommand = arguments.first, ["build", "test"].contains(subcommand) else {
+        return false
+      }
+      return !arguments.contains { ["--show-bin-path", "--show-codecov-path"].contains($0) }
+    case "xcodebuild":
+      let actions: Set<String> = [
+        "build", "build-for-testing", "test", "test-without-building", "analyze", "archive",
+      ]
+      return arguments.contains(where: actions.contains)
+    default:
+      return false
+    }
   }
 }

@@ -657,6 +657,41 @@ for bad in 0 04 all 1.5 1000; do
     fail "SWIFTGATE_BUILD_JOBS=$bad was not named as the problem: $(cat "$work/jobs.err")"
 done
 
+# The shim's own build runs under the machine lock when the caller names one, takes none when it
+# doesn't, and is blocked rather than red when the lock never comes free. A stand-in lockf shows
+# what it was asked for.
+lockf_bin="$work/lockf-bin"
+mkdir -p "$lockf_bin"
+cat >"$lockf_bin/lockf" <<'EOF'
+#!/bin/bash
+echo "lockf $1 $2 $3 $4" >>"$STANDIN_LOG"
+[ -z "${STANDIN_LOCK_BUSY:-}" ] || exit 75
+shift 4
+exec "$@"
+EOF
+chmod +x "$lockf_bin/lockf"
+machine_lock="$work/heavy work.lock"
+build_with_jobs PATH="$lockf_bin:$standin_bin:$PATH" "SWIFTGATE_MACHINE_LOCK=$machine_lock" ||
+  fail "a build under the machine lock failed: $(cat "$work/jobs.err")"
+[ "$(head -n 1 "$standin_log")" = "lockf -k -t 1800 $machine_lock" ] ||
+  fail "the build did not take the machine lock first: $(cat "$standin_log")"
+grep -q '^built ' "$standin_log" || fail "nothing was built under the machine lock: $(cat "$standin_log")"
+build_with_jobs PATH="$lockf_bin:$standin_bin:$PATH" SWIFTGATE_MACHINE_LOCK= ||
+  fail "a build with no machine lock failed: $(cat "$work/jobs.err")"
+! grep -q '^lockf ' "$standin_log" || fail "a build with no machine lock took one: $(cat "$standin_log")"
+busy_status=0
+build_with_jobs PATH="$lockf_bin:$standin_bin:$PATH" STANDIN_LOCK_BUSY=1 \
+  "SWIFTGATE_MACHINE_LOCK=$machine_lock" || busy_status=$?
+[ "$busy_status" = 2 ] || fail "a build that never got the machine lock exited $busy_status, not 2"
+grep -q 'swiftgate was not built' "$work/jobs.err" ||
+  fail "a build that never got the machine lock did not say so: $(cat "$work/jobs.err")"
+for bad in heavy.lock "$work/"; do
+  bad_status=0
+  build_with_jobs "SWIFTGATE_MACHINE_LOCK=$bad" || bad_status=$?
+  [ "$bad_status" = 2 ] || fail "SWIFTGATE_MACHINE_LOCK=$bad exited $bad_status, not 2"
+  [ ! -s "$standin_log" ] || fail "SWIFTGATE_MACHINE_LOCK=$bad still started a build"
+done
+
 # Every background build this test started was either killed and reaped, or let finish — none
 # should still be running.
 stray="$(pgrep -fl "$work" 2>/dev/null || true)"
