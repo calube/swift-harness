@@ -43,7 +43,23 @@ struct SwiftGate: AsyncParsableCommand {
   /// that never names itself is still recorded, and counted as unattributed.
   /// Every event names the binary `bin/swiftgate` exec'd, read here once. The hash is cleared
   /// from the environment after, since it names this binary and not one a child process runs.
+  /// Every command's builds stay within `SWIFTGATE_BUILD_JOBS`, which stays in the environment so
+  /// a `swiftgate` a child process runs honours it too.
   static func main() async {
+    let buildJobs: BuildJobs?
+    switch BuildJobs.entry(
+      arguments: Array(CommandLine.arguments.dropFirst()),
+      environment: ProcessInfo.processInfo.environment)
+    {
+    case .run(let jobs): buildJobs = jobs
+    case .runNarrowed(let jobs, let problem):
+      buildJobs = jobs
+      FileHandle.standardError.write(
+        Data("swiftgate: \(problem); this hook's builds run \(jobs.count) job\n".utf8))
+    case .refuse(let problem):
+      FileHandle.standardError.write(Data("swiftgate: \(problem)\n".utf8))
+      exit(Verdict.blocked.exitCode)
+    }
     let binary = GateBinaryReader.read(environment: ProcessInfo.processInfo.environment)
     unsetenv(GateBinary.sourceHashVariable)
     for problem in binary.problems {
@@ -58,7 +74,9 @@ struct SwiftGate: AsyncParsableCommand {
         $0.keyVariable.flatMap { ProcessInfo.processInfo.environment[$0] }
       })
     await GateBinaryScope.$current.withValue(binary.binary) {
-      await JudgeEventScope.bind(scope) { await Self.main(nil) }
+      await BuildJobsScope.$current.withValue(buildJobs) {
+        await JudgeEventScope.bind(scope) { await Self.main(nil) }
+      }
     }
   }
 }

@@ -220,8 +220,22 @@ if ! ready; then
   hash_file="$scratch_root/source-hash-$hash"
   printf 'swiftgate-source-hash=%s;' "$hash" >"$hash_file"
   link_flags=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __swiftgate_src -Xlinker "$hash_file")
+  # The binary's own builds read the same variable. An invalid count stops here, since building on
+  # every core is what the caller asked to avoid. The guarded expansion below is for bash 3.2,
+  # where an empty array is unbound under `set -u`.
+  jobs_flags=()
+  case "${SWIFTGATE_BUILD_JOBS:-}" in
+    "") ;;
+    [1-9] | [1-9][0-9] | [1-9][0-9][0-9]) jobs_flags=(--jobs "$SWIFTGATE_BUILD_JOBS") ;;
+    *)
+      echo "swift-harness: SWIFTGATE_BUILD_JOBS must be a whole number of jobs from 1 to 999, not \"$SWIFTGATE_BUILD_JOBS\"" >&2
+      rm -f "${pending:-}"
+      exit 2
+      ;;
+  esac
   build() {
-    swift build -c "$config" --package-path "$gate" --scratch-path "$scratch" "${link_flags[@]}" >&2
+    swift build -c "$config" --package-path "$gate" --scratch-path "$scratch" \
+      ${jobs_flags[@]+"${jobs_flags[@]}"} "${link_flags[@]}" >&2
     built="$(swift build -c "$config" --package-path "$gate" --scratch-path "$scratch" \
       "${link_flags[@]}" --show-bin-path)/swiftgate"
   }

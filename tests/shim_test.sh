@@ -515,11 +515,12 @@ standin_log="$work/standin.log"
 mkdir -p "$standin_bin"
 cat >"$standin_bin/swift" <<'EOF'
 #!/bin/bash
-scratch="" config=debug hash_file="" show=""
+scratch="" config=debug hash_file="" show="" jobs=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --scratch-path) scratch="$2"; shift ;;
     -c) config="$2"; shift ;;
+    --jobs) jobs="$2"; shift ;;
     --show-bin-path) show=1 ;;
     */source-hash-*) hash_file="$1" ;;
   esac
@@ -527,6 +528,7 @@ while [ $# -gt 0 ]; do
 done
 if [ -n "$show" ]; then echo "$scratch/$config"; exit 0; fi
 mkdir -p "$scratch/$config"
+echo "jobs ${jobs:-default}" >>"$STANDIN_LOG"
 echo "arrived $scratch" >>"$STANDIN_LOG"
 noted=""
 until mkdir "$scratch/.standin-lock" 2>/dev/null; do
@@ -628,6 +630,32 @@ unchecked_out="$(standin "$work/wt1/plugin/bin/swiftgate" --version 2>"$work/unc
   fail "the shim failed to replace an unchecked binary: $(cat "$work/unchecked.err")"
 [ "$unchecked_out" = standin-binary ] ||
   fail "the shim ran a cached binary that does not embed its source hash: '$unchecked_out'"
+
+# The shim's own build stays within SWIFTGATE_BUILD_JOBS, takes the default when it is unset or
+# empty, and refuses a value that isn't a count rather than build on every core.
+build_jobs_case=0
+build_with_jobs() {
+  build_jobs_case=$((build_jobs_case + 1))
+  echo "// jobs case $build_jobs_case" >>"$work/wt1/plugin/gate/Sources/SwiftGateDomain/SwiftGateDomain.swift"
+  : >"$standin_log"
+  standin env "$@" "$work/wt1/plugin/bin/swiftgate" --version >"$work/jobs.out" 2>"$work/jobs.err"
+}
+build_with_jobs SWIFTGATE_BUILD_JOBS=3 || fail "a build within 3 jobs failed: $(cat "$work/jobs.err")"
+grep -qx 'jobs 3' "$standin_log" || fail "the build ignored SWIFTGATE_BUILD_JOBS=3: $(cat "$standin_log")"
+for unlimited in "-u SWIFTGATE_BUILD_JOBS" "SWIFTGATE_BUILD_JOBS="; do
+  # shellcheck disable=SC2086
+  build_with_jobs $unlimited || fail "a build with no limit ($unlimited) failed: $(cat "$work/jobs.err")"
+  grep -qx 'jobs default' "$standin_log" ||
+    fail "a build with no limit ($unlimited) was given one: $(cat "$standin_log")"
+done
+for bad in 0 04 all 1.5 1000; do
+  bad_status=0
+  build_with_jobs "SWIFTGATE_BUILD_JOBS=$bad" || bad_status=$?
+  [ "$bad_status" = 2 ] || fail "SWIFTGATE_BUILD_JOBS=$bad exited $bad_status, not 2"
+  [ ! -s "$standin_log" ] || fail "SWIFTGATE_BUILD_JOBS=$bad still started a build"
+  grep -q "SWIFTGATE_BUILD_JOBS must be .*\"$bad\"" "$work/jobs.err" ||
+    fail "SWIFTGATE_BUILD_JOBS=$bad was not named as the problem: $(cat "$work/jobs.err")"
+done
 
 # Every background build this test started was either killed and reaped, or let finish — none
 # should still be running.

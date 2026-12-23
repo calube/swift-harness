@@ -289,6 +289,23 @@ struct ProbeBuilderTests {
   }
 
   @Test(
+    "a build limit reaches the host and the simulator probe build — catches a probe build loading every core of a shared Mac"
+  )
+  func buildsWithinBuildJobs() async throws {
+    try await Self.withSandbox { sandbox in
+      let runner = FakeProcessRunner { _ in ProcessOutput(status: .exited(0)) }
+      let builder = BuildJobsScope.$current.withValue(BuildJobs(count: 6)) {
+        sandbox.builder(runner)
+      }
+
+      #expect(
+        builder.buildInvocation(for: Self.hostTarget()).arguments.suffix(2) == ["--jobs", "6"])
+      #expect(
+        builder.buildInvocation(for: Self.iOSTarget()).arguments.suffix(2) == ["-jobs", "6"])
+    }
+  }
+
+  @Test(
     "a probe no longer on disk is removed from the scratch package — catches a stale probe file breaking every later build"
   )
   func staleScratchFilesRemoved() async throws {

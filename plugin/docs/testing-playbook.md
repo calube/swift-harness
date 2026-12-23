@@ -46,6 +46,18 @@ crash trace, rerun `swift test` yourself.
 | `--app-build` | Also compile the app scheme for a generic simulator, which the host build can't |
 | `--proof-base <ref>` | An ancestor where `prove` retries a compile-only test (P2); repeatable, oldest first |
 
+`SWIFTGATE_BUILD_JOBS=<count>` (1 to 999) keeps a whole `swiftgate` run's builds within that many
+parallel jobs, for a machine several runs share. Unset, each build takes a job per core.
+
+- It covers `swift build` and `swift test` compile jobs, XCTest's parallel test processes,
+  `xcodebuild` compile jobs, and `bin/swiftgate`'s build of itself.
+- Under a limit, packages are tested one at a time, and `mutate` splits the limit between its
+  workers.
+- It doesn't change how many Swift Testing tests run at once inside a test process, and a
+  brownfield area's own commands run as the repository wrote them.
+- A value that isn't a count stops the command with exit 2. A hook says so on stderr and builds with
+  1 job.
+
 `prove`, `stress` and `reach` cover host (T1) tests only. At `ready`, `check` notes that
 simulator prove and stress did not run, and that note never reads as green.
 

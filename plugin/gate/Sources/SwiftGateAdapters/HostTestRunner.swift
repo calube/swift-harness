@@ -57,7 +57,7 @@ public struct HostTestRunner: Sendable {
   ) {
     self.swiftPM = swiftPM
     self.root = CanonicalPath.url(root)
-    self.maxConcurrentPackages = max(1, maxConcurrentPackages)
+    self.maxConcurrentPackages = buildJobs == nil ? max(1, maxConcurrentPackages) : 1
   }
 
   /// - Parameters:

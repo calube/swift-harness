@@ -257,4 +257,27 @@ struct MutationWorkersTests {
     #expect(MutationWorkers.count(configured: 8, cores: 18, mutants: 3) == 3)
     #expect(MutationWorkers.count(configured: 1, cores: 18, mutants: 30) == 1)
   }
+
+  @Test(
+    "workers times the jobs each builds with never exceeds the build limit, whatever is configured — catches each worker taking the whole limit, or max_workers going past it",
+    arguments: [nil, 1, 3, 8], [1, 2, 3, 6, 16])
+  func withinBuildJobs(configured: Int?, limit: Int) {
+    let buildJobs = BuildJobs(count: limit)
+    let workers = MutationWorkers.count(
+      configured: configured, cores: 16, mutants: 30, buildJobs: buildJobs)
+    let each = MutationWorkers.jobsEach(workers: workers, cores: 16, buildJobs: buildJobs)
+
+    #expect(workers >= 1 && each >= 1)
+    #expect(workers * each <= limit)
+  }
+
+  @Test(
+    "with no limit the workers share the cores, and a limit past the cores adds none — catches a share computed from the limit alone"
+  )
+  func jobsEach() {
+    #expect(MutationWorkers.jobsEach(workers: 4, cores: 18) == 4)
+    #expect(MutationWorkers.jobsEach(workers: 4, cores: 2) == 1)
+    #expect(MutationWorkers.jobsEach(workers: 2, cores: 18, buildJobs: BuildJobs(count: 6)) == 3)
+    #expect(MutationWorkers.jobsEach(workers: 2, cores: 4, buildJobs: BuildJobs(count: 64)) == 2)
+  }
 }

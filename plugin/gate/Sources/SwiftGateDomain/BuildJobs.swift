@@ -23,7 +23,11 @@ public struct BuildJobs: Sendable, Equatable {
 
   /// `nil` when the variable is unset or empty: the build tools choose.
   public static func read(environment: [String: String]) throws(Invalid) -> BuildJobs? {
-    nil
+    guard let value = environment[variable], !value.isEmpty else { return nil }
+    guard value.utf8.count <= 3, value.utf8.allSatisfy({ (0x30...0x39).contains($0) }),
+      !value.hasPrefix("0"), let count = Int(value)
+    else { throw Invalid(value: value) }
+    return BuildJobs(count: count)
   }
 
   /// What a `swiftgate` process does about the variable before it runs its command.
@@ -39,15 +43,19 @@ public struct BuildJobs: Sendable, Equatable {
 
   /// - Parameter arguments: the command line after the executable.
   public static func entry(arguments: [String], environment: [String: String]) -> Entry {
-    .run(nil)
+    do throws(Invalid) {
+      return .run(try read(environment: environment))
+    } catch {
+      return arguments.first == "hook" ? .runNarrowed(BuildJobs(count: 1), error) : .refuse(error)
+    }
   }
 
   /// For `swift build` and `swift test`.
-  public var swiftPMArguments: [String] { [] }
+  public var swiftPMArguments: [String] { ["--jobs", "\(count)"] }
 
   /// For `swift test --parallel`, which otherwise runs a test process per core once it has built.
-  public var testWorkerArguments: [String] { [] }
+  public var testWorkerArguments: [String] { ["--num-workers", "\(count)"] }
 
   /// For `xcodebuild`.
-  public var xcodebuildArguments: [String] { [] }
+  public var xcodebuildArguments: [String] { ["-jobs", "\(count)"] }
 }

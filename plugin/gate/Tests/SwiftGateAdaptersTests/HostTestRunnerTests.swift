@@ -102,6 +102,25 @@ struct HostTestRunnerTests {
   }
 
   @Test(
+    "under a build limit packages run one at a time, and without one 2 overlap — catches 2 packages each building with the whole limit"
+  )
+  func packagesWithinBuildJobs() async throws {
+    let output = try scratch()
+    defer { try? FileManager.default.removeItem(at: output) }
+    let selections = ["A", "B", "C"].map { HostTestSelection(packagePath: $0, targets: []) }
+
+    for (limit, expected) in [(BuildJobs(count: 6), 1), (nil, 2)] as [(BuildJobs?, Int)] {
+      let swiftPM = OverlapCountingSwiftPM(releaseAt: expected)
+      let results = await HostTestRunner(
+        swiftPM: swiftPM, root: Fixture.checkoutRoot, buildJobs: limit
+      ).run(selections, outputDirectory: output, readCoverage: false)
+
+      #expect(results.count == 3)
+      #expect(await swiftPM.gate.most == expected)
+    }
+  }
+
+  @Test(
     "swift test failing to launch is a failed package, not evidence — catches a timeout judged as zero tests"
   )
   func launchFailure() async throws {
@@ -145,5 +164,57 @@ struct HostTestRunnerTests {
     let located = Set(outcome.findings.map { "\($0.ruleID) \($0.file):\($0.line ?? 0)" })
     #expect(located.contains("t1.test-failed \(Self.package)/Tests/ProbeTests/FailTests.swift:7"))
     #expect(outcome.findings.contains { $0.ruleID == "t1.crashed" })
+  }
+}
+
+/// Holds each `test` call until `releaseAt` calls have overlapped once, and records the most that
+/// ever did.
+private struct OverlapCountingSwiftPM: SwiftPM {
+  actor Gate {
+    private let releaseAt: Int
+    private var running = 0
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private(set) var most = 0
+
+    init(releaseAt: Int) { self.releaseAt = releaseAt }
+
+    func enter() async {
+      running += 1
+      most = max(most, running)
+      guard most < releaseAt else {
+        for call in waiting { call.resume() }
+        waiting = []
+        // Lets a call that shouldn't overlap this one arrive before this one leaves.
+        for _ in 0..<100 { await Task.yield() }
+        return
+      }
+      await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func leave() { running -= 1 }
+  }
+
+  let gate: Gate
+
+  init(releaseAt: Int) { gate = Gate(releaseAt: releaseAt) }
+
+  func test(_ request: SwiftTestRequest) async throws(SwiftPMError) -> SwiftTestRun {
+    await gate.enter()
+    await gate.leave()
+    return SwiftTestRun(
+      output: ProcessOutput(status: .exited(0)), xctestReportPath: request.xunitOutputPath,
+      swiftTestingReportPath: LiveSwiftPM.swiftTestingReportPath(for: request.xunitOutputPath))
+  }
+
+  func describe(packageDirectory: String) async throws(SwiftPMError) -> PackageManifest {
+    throw .unparseableOutput(command: "describe", detail: "not scripted")
+  }
+
+  func settings(packageDirectory: String) async throws(SwiftPMError) -> PackageSettings {
+    throw .unparseableOutput(command: "dump-package", detail: "not scripted")
+  }
+
+  func codeCoveragePath(packageDirectory: String) async throws(SwiftPMError) -> String {
+    throw .unparseableOutput(command: "codecov", detail: "not scripted")
   }
 }

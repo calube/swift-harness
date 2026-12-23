@@ -14,7 +14,7 @@ public enum MutationWorkers {
   ) -> Int {
     let width = width(cores: cores, buildJobs: buildJobs)
     let wanted = configured ?? min(width - 1, (mutants + 1) / 2, defaultCeiling)
-    return max(1, min(wanted, mutants))
+    return max(1, min(wanted, mutants, buildJobs?.count ?? wanted))
   }
 
   /// Compile jobs for each of `workers`, so together they stay within the cores and `buildJobs`.
@@ -23,6 +23,6 @@ public enum MutationWorkers {
   }
 
   private static func width(cores: Int, buildJobs: BuildJobs?) -> Int {
-    cores
+    min(cores, buildJobs?.count ?? cores)
   }
 }

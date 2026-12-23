@@ -102,6 +102,32 @@ struct LiveSwiftPMTests {
   }
 
   @Test(
+    "a build limit bounds test's compile jobs and its parallel test processes, and only a parallel run names processes — catches a gate's swift test loading every core of a shared Mac"
+  )
+  func testWithinBuildJobs() async throws {
+    let runner = FakeProcessRunner { _ in ProcessOutput(status: .exited(0)) }
+    let swiftPM = BuildJobsScope.$current.withValue(BuildJobs(count: 6)) { adapter(runner) }
+
+    for parallel in [true, false] {
+      _ = try await swiftPM.test(
+        SwiftTestRequest(
+          packageDirectory: gameEngine, parallel: parallel, xunitOutputPath: "/runs/abc/G.xml"))
+    }
+
+    #expect(
+      runner.invocations.map(\.arguments) == [
+        [
+          "test", "--only-use-versions-from-resolved-file", "--parallel", "--jobs", "6",
+          "--num-workers", "6", "--xunit-output", "/runs/abc/G.xml",
+        ],
+        [
+          "test", "--only-use-versions-from-resolved-file", "--no-parallel", "--jobs", "6",
+          "--xunit-output", "/runs/abc/G.xml",
+        ],
+      ])
+  }
+
+  @Test(
     "test builds point the driver's dSYM step at a no-op — catches every gate test link queueing on dsymutil, which stalls builds under parallel load"
   )
   func testSkipsDsymutil() async throws {

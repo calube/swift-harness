@@ -122,6 +122,27 @@ struct MutateCheckTests {
   }
 
   @Test(
+    "a build limit of 1 leaves 1 worker where the mutants would take 2 — catches mutate building past the limit its caller set"
+  )
+  func buildLimit() async throws {
+    let setup = try Setup()
+    defer { setup.remove() }
+    let toolchain = Self.toolchain(killing: "!(next.outcome == .inProgress)")
+    let added = [AddedLines(path: Self.source, ranges: [Self.guardLine...Self.guardLine])]
+    let environment = BuildJobsScope.$current.withValue(BuildJobs(count: 1)) {
+      setup.environment(added, toolchain: toolchain, workers: nil)
+    }
+
+    let judgement = await MutateCheck.run(
+      environment, graph: try Self.graph(), config: try Self.config(), base: "origin/main",
+      context: setup.context)
+
+    let summary = judgement.findings.first { $0.ruleID == MutationRules.summaryRuleID }
+    #expect(summary?.message.contains("1 worker") == true)
+    #expect(summary?.message.contains("2 workers") == false)
+  }
+
+  @Test(
     "[mutation] max_workers bounds the workers when --jobs is absent — catches the configured cap ignored"
   )
   func configuredWorkers() async throws {
