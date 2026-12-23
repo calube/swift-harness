@@ -108,12 +108,18 @@ struct HostTestRunnerTests {
     let output = try scratch()
     defer { try? FileManager.default.removeItem(at: output) }
     let selections = ["A", "B", "C"].map { HostTestSelection(packagePath: $0, targets: []) }
+    let executor = DedicatedThreadExecutor()
+    defer { executor.stop() }
 
     for (limit, expected) in [(BuildJobs(count: 6), 1), (nil, 2)] as [(BuildJobs?, Int)] {
       let swiftPM = OverlapCountingSwiftPM(releaseAt: expected)
-      let results = await HostTestRunner(
-        swiftPM: swiftPM, root: Fixture.checkoutRoot, buildJobs: limit
-      ).run(selections, outputDirectory: output, readCoverage: false)
+      let runner = HostTestRunner(
+        swiftPM: swiftPM, root: Fixture.checkoutRoot, buildJobs: limit)
+      // On one thread that runs work in order, a call that yields lets every package already
+      // started reach its own call first, so an overlap can't be missed by timing.
+      let results = await withTaskExecutorPreference(executor) {
+        await runner.run(selections, outputDirectory: output, readCoverage: false)
+      }
 
       #expect(results.count == 3)
       #expect(await swiftPM.gate.most == expected)

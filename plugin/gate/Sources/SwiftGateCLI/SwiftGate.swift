@@ -58,7 +58,7 @@ struct SwiftGate: AsyncParsableCommand {
         Data("swiftgate: \(problem); this hook's builds run \(jobs.count) job\n".utf8))
     case .refuse(let problem):
       FileHandle.standardError.write(Data("swiftgate: \(problem)\n".utf8))
-      exit(Verdict.blocked.exitCode)
+      Foundation.exit(Verdict.blocked.exitCode)
     }
     let binary = GateBinaryReader.read(environment: ProcessInfo.processInfo.environment)
     unsetenv(GateBinary.sourceHashVariable)
