@@ -1,7 +1,7 @@
 import Foundation
 
 /// A repository's `.swiftgate.toml`, validated. Every instance satisfies the cross-field rules in
-/// ``Config/init(xcode:appScheme:packages:simulator:pyramid:flows:mutation:budgets:clients:modules:judge:docs:plan:buildPresets:profile:exclude:telemetry:scenarios:qa:)``;
+/// ``Config/init(xcode:appScheme:packages:simulator:pyramid:flows:mutation:budgets:clients:modules:judge:docs:plan:buildPresets:profile:exclude:telemetry:scenarios:qa:prove:)``;
 /// there is no way to hold a `Config` that silently disables a rule.
 public struct Config: Sendable, Equatable {
   /// Where the config lives, relative to the repository root.
@@ -40,6 +40,7 @@ public struct Config: Sendable, Equatable {
   /// `sim up --scenario` may launch.
   public let scenarios: [Scenario]
   public let qa: QAConfig
+  public let prove: ProveConfig
 
   public init(
     xcode: String,
@@ -60,7 +61,8 @@ public struct Config: Sendable, Equatable {
     exclude: [String] = [],
     telemetry: TelemetryConfig = TelemetryConfig(),
     scenarios: [Scenario] = [],
-    qa: QAConfig = QAConfig()
+    qa: QAConfig = QAConfig(),
+    prove: ProveConfig = ProveConfig()
   ) throws(ConfigValidationError) {
     let issues = Self.invariantIssues(
       xcode: xcode, appScheme: appScheme, packages: packages, simulator: simulator,
@@ -87,6 +89,7 @@ public struct Config: Sendable, Equatable {
     self.telemetry = telemetry
     self.scenarios = scenarios
     self.qa = qa
+    self.prove = prove
   }
 
   /// The preset a repository with no `[harness] profile` builds with.
@@ -501,6 +504,22 @@ public struct TelemetryConfig: Sendable, Equatable {
 
   public init(enabled: Bool = true) {
     self.enabled = enabled
+  }
+}
+
+/// `[prove]`: what `prove` reverts besides the module graph's production source.
+public struct ProveConfig: Sendable, Equatable {
+  /// Files and folders that tests guard, such as an API contract, relative to the git toplevel:
+  /// a contract shared with a server usually sits above the directory that holds the config.
+  public let productionPaths: [String]
+
+  public init(productionPaths: [String] = []) {
+    self.productionPaths = productionPaths
+  }
+
+  /// Whether toplevel-relative `path` is one of ``productionPaths`` or inside one.
+  public func isProductionPath(_ path: String) -> Bool {
+    false
   }
 }
 

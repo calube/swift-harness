@@ -124,8 +124,8 @@ enum ChangedTestChecks {
   /// - Parameter proofBases: ancestors of HEAD, oldest first, where a test that fails to compile
   ///   or to load its package at an earlier base is tried again.
   static func prove(
-    _ environment: Environment, graph: ModuleGraph, base: String, proofBases: [String] = [],
-    context: GateRun.Context
+    _ environment: Environment, graph: ModuleGraph, config: ProveConfig = ProveConfig(),
+    base: String, proofBases: [String] = [], context: GateRun.Context
   ) async -> ChangedTestJudgement {
     var derivedData = GateDerivedData.none
     let (result, milliseconds) = await GateRun.timed {
