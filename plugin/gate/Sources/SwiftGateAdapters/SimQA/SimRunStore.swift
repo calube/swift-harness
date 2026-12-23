@@ -21,9 +21,12 @@ public enum SimRunStoreError: Error, Sendable, Equatable {
 /// line names until the store commits it.
 public struct SimStepStaging: Sendable, Equatable {
   public var screenshot: URL
+  /// Where the app's files are copied to when the step keeps them.
+  public var appFiles: URL
 
   public init(screenshot: URL) {
     self.screenshot = screenshot
+    appFiles = screenshot.deletingPathExtension().appendingPathExtension("app-files")
   }
 }
 

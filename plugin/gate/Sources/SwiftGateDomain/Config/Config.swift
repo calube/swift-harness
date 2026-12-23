@@ -465,12 +465,17 @@ public struct QAConfig: Sendable, Equatable {
   /// Repo-relative Swift file declaring `enum AccessibilityID: String`, whose raw values are every
   /// identifier the app sets; `nil` when the repository declares none.
   public let accessibilityIDs: String?
+  /// Folder the app writes its own evidence to, relative to its data container; `sim snap` and
+  /// `qa run` copy it into the run. `nil` copies none.
+  public let appFiles: String?
 
   public init(
-    sessionTimeoutMinutes: Int = Self.defaultSessionTimeoutMinutes, accessibilityIDs: String? = nil
+    sessionTimeoutMinutes: Int = Self.defaultSessionTimeoutMinutes, accessibilityIDs: String? = nil,
+    appFiles: String? = nil
   ) {
     self.sessionTimeoutMinutes = sessionTimeoutMinutes
     self.accessibilityIDs = accessibilityIDs
+    self.appFiles = appFiles
   }
 }
 

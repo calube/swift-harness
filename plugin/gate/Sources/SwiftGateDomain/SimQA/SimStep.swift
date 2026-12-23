@@ -36,10 +36,13 @@ public struct SimStep: Sendable, Equatable {
   /// The app's state after the step's captures; `nil` in a step log written before `sim snap`
   /// recorded it.
   public var appState: SimAppState?
+  /// The copy of the app's own evidence folder at this step, relative to the run's `sim/` folder;
+  /// `nil` when `[qa] app_files` is unset or the copy failed.
+  public var appFiles: String?
 
   public init(
     n: Int, label: String, assert: String?, screenshot: String, tree: String?, settled: Bool?,
-    elapsedMs: Int, appState: SimAppState? = nil, target: String? = nil
+    elapsedMs: Int, appState: SimAppState? = nil, target: String? = nil, appFiles: String? = nil
   ) {
     self.n = n
     self.label = label
@@ -50,6 +53,7 @@ public struct SimStep: Sendable, Equatable {
     self.settled = settled
     self.elapsedMs = elapsedMs
     self.appState = appState
+    self.appFiles = appFiles
   }
 
   /// `001` for step 1: at least 3 digits, so names sort in step order up to 999.
@@ -67,6 +71,9 @@ public struct SimStep: Sendable, Equatable {
   public static func treePath(n: Int) -> String {
     "\(directoryName)/\(stem(n)).tree.json"
   }
+
+  /// `steps/<NNN>.app-files`.
+  public static func appFilesPath(n: Int) -> String { "" }
 
   /// Whether two `snapshot --json` outputs hold the same elements; `nil` when either doesn't
   /// parse.
@@ -266,11 +273,14 @@ public struct SimSnapped: Sendable, Equatable {
   public var step: SimStep
   /// The run's `sim/` folder, absolute.
   public var simDirectory: String
+  /// Why the step has no copy of the app's own files; `nil` when it has one or none was asked for.
+  public var appFilesGap: String?
 
-  public init(runID: String, step: SimStep, simDirectory: String) {
+  public init(runID: String, step: SimStep, simDirectory: String, appFilesGap: String? = nil) {
     self.runID = runID
     self.step = step
     self.simDirectory = simDirectory
+    self.appFilesGap = appFilesGap
   }
 
   /// `{schemaVersion, verdict, runID, n, label, screenshot, tree, settled}`, with `screenshot`

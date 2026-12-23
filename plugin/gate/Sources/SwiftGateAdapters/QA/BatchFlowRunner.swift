@@ -448,6 +448,7 @@ public actor QAFlowRunner {
   private let recorder: FinalPassRecorder?
   private let hold: QAFlowDeviceHold?
   private let frames: any VideoFrameReading
+  private let appFiles: AppFilesCollector?
   /// The tree whose rows have asked for the shared device, once 1 has.
   private var heldIn: URL?
   private var flowRecords: [Int: QAFlowRecord] = [:]
@@ -465,13 +466,14 @@ public actor QAFlowRunner {
   public init(
     simulator: any QAFlowSimulating, finalPass: QAFinalPass? = nil,
     recorder: FinalPassRecorder? = nil, hold: QAFlowDeviceHold? = nil,
-    frames: any VideoFrameReading = AVVideoFrames()
+    frames: any VideoFrameReading = AVVideoFrames(), appFiles: AppFilesCollector? = nil
   ) {
     self.simulator = simulator
     self.finalPass = finalPass
     self.recorder = recorder
     self.hold = hold
     self.frames = frames
+    self.appFiles = appFiles
   }
 
   /// Gives back the device the rows shared, in the tree they ran in. Returns what went wrong,

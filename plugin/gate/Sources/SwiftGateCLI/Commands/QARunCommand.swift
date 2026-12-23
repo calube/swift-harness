@@ -52,6 +52,8 @@ enum QARunRun {
     var pluginRoot: URL?
     /// What `--final` adds around each flow.
     var finalPass: QAFinalPass?
+    /// Copies the app's own files out of each flow row's device; `nil` when the config names none.
+    var appFiles: AppFilesCollector? = nil
     /// Reads the result bundle an `xcode` area's `test:` row writes.
     var xcresults: any XcresultReader = LiveXcresultReader(runner: LiveProcessRunner())
     /// Clones of the simulator a `test:` row's `xcodebuild test` names; `nil` runs the command on

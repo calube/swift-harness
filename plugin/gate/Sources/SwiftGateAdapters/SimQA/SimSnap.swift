@@ -32,15 +32,19 @@ public struct SimSnap: Sendable {
     public var leases: SimLeaseStore
     public var isAlive: @Sendable (Int32) -> Bool
     public var clock: SimHoldClock
+    /// Copies the app's own files into each step; `nil` when the config names none.
+    public var appFiles: AppFilesCollector?
 
     public init(
       agentDevice: any AgentDevice, leases: SimLeaseStore,
-      isAlive: @escaping @Sendable (Int32) -> Bool, clock: SimHoldClock
+      isAlive: @escaping @Sendable (Int32) -> Bool, clock: SimHoldClock,
+      appFiles: AppFilesCollector? = nil
     ) {
       self.agentDevice = agentDevice
       self.leases = leases
       self.isAlive = isAlive
       self.clock = clock
+      self.appFiles = appFiles
     }
   }
 

@@ -28,6 +28,8 @@ public enum QAEvidenceKind: String, Sendable, Equatable, Codable, CaseIterable {
   case trace
   case osLog
   case container
+  /// The folder `[qa] app_files` names, which every flow row owes, final pass or not.
+  case appFiles
   /// A kept XCUITest's activities, which its steps come from.
   case activities
 }

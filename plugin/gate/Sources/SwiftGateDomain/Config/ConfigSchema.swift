@@ -126,7 +126,7 @@ public enum ConfigSchema {
     let path = "qa"
     guard let table = reader.table(root, path, at: "") else { return QAConfig() }
     reader.rejectUnknownKeys(
-      in: table, at: path, allowed: ["session_timeout_minutes", "accessibility_ids"])
+      in: table, at: path, allowed: ["session_timeout_minutes", "accessibility_ids", "app_files"])
     return QAConfig(
       sessionTimeoutMinutes: reader.integer(table, "session_timeout_minutes", at: path)
         ?? QAConfig.defaultSessionTimeoutMinutes,
