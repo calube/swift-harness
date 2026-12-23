@@ -719,9 +719,11 @@ enum BuildCheckReturnRun {
   ) async throws(Blocked) -> TaskReturn? {
     let unresolved = taskReturn.commits.contains { (states[$0] ?? .missing) == .missing }
     let refills = unresolved || (taskReturn.commits.isEmpty && taskReturn.outcome == .readyToMerge)
-    let orderable = taskReturn.commits.count > 1 && taskReturn.commits.allSatisfy {
-      states[$0] == .onBranch
-    }
+    let orderable =
+      taskReturn.commits.count > 1
+      && taskReturn.commits.allSatisfy {
+        states[$0] == .onBranch
+      }
     guard refills || orderable else { return nil }
     do {
       guard let head = try await git.revision("refs/heads/\(names.baseBranch)"),
