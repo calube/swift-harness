@@ -121,12 +121,13 @@ struct SimSnapTests {
 
   func snap(
     _ device: ScreenAgentDevice, runID: String? = runID, label: String = "home",
-    assert: String? = nil, worktree: String = worktree, alive: Set<Int32> = [4242]
+    assert: String? = nil, worktree: String = worktree, alive: Set<Int32> = [4242],
+    appFiles: AppFilesCollector? = nil
   ) async -> Result<SimSnapped, SimSnapFailure> {
     let directories = root
     let dependencies = SimSnap.Dependencies(
       agentDevice: device, leases: store, isAlive: { alive.contains($0) },
-      clock: VirtualHoldClock().clock)
+      clock: VirtualHoldClock().clock, appFiles: appFiles)
     return await SimSnap(dependencies: dependencies).run(
       SimSnap.Request(
         worktree: worktree, runID: runID, label: label, assert: assert,
@@ -423,5 +424,100 @@ struct SimSnapTests {
 
     device.fake.update { $0.appState = .notRunning }
     #expect(Self.failure(await snap(device))?.rule == .appExited)
+  }
+
+  @Test(
+    "each snap keeps the app's own files as they were at that step, read from the lease's device and the session's app — catches the last step's log standing in for every step"
+  )
+  func keepsAppFiles() async throws {
+    defer { try? FileManager.default.removeItem(at: root) }
+    try started()
+    let device = try device()
+    let app = try CapturedAppFiles(home: root.appending(path: "home"))
+    try app.write("log.ndjson", "one\n")
+    let first = try await snap(device, appFiles: app.collector).get()
+    try app.write("log.ndjson", "one\ntwo\n")
+    let second = try await snap(device, appFiles: app.collector).get()
+
+    #expect(first.step.appFiles == "steps/001.app-files")
+    #expect(second.step.appFiles == "steps/002.app-files")
+    #expect(second.appFilesGap == nil)
+    let steps = simDirectory(Self.runID).appending(path: SimStep.directoryName)
+    func log(_ step: String) throws -> String {
+      try String(
+        contentsOf: steps.appending(path: "\(step).app-files/log.ndjson"), encoding: .utf8)
+    }
+    #expect(try log("001") == "one\n")
+    #expect(try log("002") == "one\ntwo\n")
+    #expect(
+      try SimStep.decodeLog(try #require(stepLog())).map(\.appFiles)
+        == ["steps/001.app-files", "steps/002.app-files"])
+    let call = ["simctl", "get_app_container", "MADE-1", "com.example.SampleApp", "data"]
+    #expect(app.runner.invocations.map(\.arguments) == [call, call])
+  }
+
+  @Test(
+    "a snap whose app wrote no files still records its step, and names the folder in the result and the run's log — catches evidence that fails a step, or a lost copy nobody hears about"
+  )
+  func missingAppFilesIsAGap() async throws {
+    defer { try? FileManager.default.removeItem(at: root) }
+    try started()
+    let app = try CapturedAppFiles(home: root.appending(path: "home"))
+
+    let snapped = try await snap(try device(), appFiles: app.collector).get()
+
+    #expect(snapped.step.appFiles == nil)
+    #expect(snapped.appFilesGap?.contains(CapturedAppFiles.folder) == true)
+    #expect(stepFiles() == ["001.png", "001.tree.json"])
+    let log = try String(
+      contentsOf: simDirectory(Self.runID).appending(path: SimSession.logFileName),
+      encoding: .utf8)
+    #expect(log.contains("sim snap: app files not saved: "))
+  }
+
+  @Test(
+    "an app that isn't running at the snap, before or after its captures, leaves its files on the step — catches a crash losing the log that explains it"
+  )
+  func exitKeepsAppFiles() async throws {
+    defer { try? FileManager.default.removeItem(at: root) }
+    try started()
+    let app = try CapturedAppFiles(home: root.appending(path: "home"))
+    try app.write("errors.ndjson", "boom\n")
+    let notRunning = try AgentDeviceError.decodeFailure(
+      try Fixture.data("AgentDevice/crash/snapshot-not-running.stdout"))
+    let before = try device()
+    before.fake.update {
+      $0.failures["snapshot"] = .failed(command: "snapshot", notRunning)
+      $0.appState = .notRunning
+    }
+    let after = try device()
+    after.fake.update { $0.appState = .notRunning }
+
+    #expect(Self.failure(await snap(before, appFiles: app.collector))?.rule == .appExited)
+    #expect(Self.failure(await snap(after, appFiles: app.collector))?.rule == .appExited)
+
+    #expect(
+      stepFiles() == [
+        "001.app-files", "001.png", "002.app-files", "002.png", "002.tree.json",
+      ])
+    #expect(
+      try SimStep.decodeLog(try #require(stepLog())).map(\.appFiles)
+        == ["steps/001.app-files", "steps/002.app-files"])
+  }
+
+  @Test(
+    "a crashed app with no files says so in the exit's message — catches a crash read as having left no log when the copy failed"
+  )
+  func exitNamesTheGap() async throws {
+    defer { try? FileManager.default.removeItem(at: root) }
+    try started()
+    let app = try CapturedAppFiles(home: root.appending(path: "home"))
+    let device = try device()
+    device.fake.update { $0.appState = .notRunning }
+
+    let failure = try #require(Self.failure(await snap(device, appFiles: app.collector)))
+
+    #expect(failure.rule == .appExited)
+    #expect(failure.message.contains("; app files not saved: "), "\(failure.message)")
   }
 }

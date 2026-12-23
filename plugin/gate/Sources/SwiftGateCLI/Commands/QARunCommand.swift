@@ -401,7 +401,7 @@ enum QARunRun {
           simulator: simulator, finalPass: options.final ? dependencies.finalPass : nil,
           recorder: options.after != nil && !options.atBase
             ? dependencies.finalPass?.recorder.withoutWaiting() : nil,
-          hold: hold)
+          hold: hold, appFiles: dependencies.appFiles)
       })
 
     // Each row's qa.setup, qa.flow and qa.check go out as the row ends, so a watcher sees the
@@ -1435,6 +1435,7 @@ struct QARunCommand: AsyncParsableCommand {
               lock: FileCountingLock(name: FinalPassRecorder.lockName, capacity: 1),
               clock: .continuous())),
           evidence: EvidenceCollector(agentDevice: agentDevice, runner: runner)),
+        appFiles: .configured(worktree: root, runner: runner),
         testDevices: LiveTestDeviceLeases(runner: runner),
         deadline: QARunDeadline.earlier(
           await QARunRun.deadline(root: root, runner: runner, final: final), bound),

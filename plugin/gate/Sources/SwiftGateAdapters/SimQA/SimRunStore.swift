@@ -17,8 +17,8 @@ public enum SimRunStoreError: Error, Sendable, Equatable {
   }
 }
 
-/// A step's screenshot while it is being captured: a dot-prefixed file in `steps/` that no step
-/// line names until the store commits it.
+/// A step's screenshot, and its copy of the app's files, while they are being captured:
+/// dot-prefixed names in `steps/` that no step line names until the store commits them.
 public struct SimStepStaging: Sendable, Equatable {
   public var screenshot: URL
   /// Where the app's files are copied to when the step keeps them.
@@ -83,9 +83,11 @@ public struct SimRunStore: Sendable {
   /// Removes whatever a failed capture left at `staging`.
   public func discard(_ staging: SimStepStaging) {
     unlink(staging.screenshot.path)
+    try? FileManager.default.removeItem(at: staging.appFiles)
   }
 
   /// Numbers the step after the log's last line, moves the staged screenshot to its `NNN.png`,
+  /// moves the staged app files to the step's `appFiles` path when it has one,
   /// writes `treeJSON` unmodified to the step's tree path, and appends `makeStep(n)`'s line with
   /// an fsync, all under an exclusive lock on the log. A step with no tree takes no `treeJSON`.
   /// On a throw no line was appended and the step's files are removed.
@@ -120,6 +122,13 @@ public struct SimRunStore: Sendable {
       if let tree { unlink(tree.path) }
       throw .io(operation: "rename", path: screenshot.path, errno: code)
     }
+    let appFiles = step.appFiles.map { simDirectory.appending(path: $0) }
+    if let appFiles, rename(staging.appFiles.path, appFiles.path) != 0 {
+      let code = errno
+      if let tree { unlink(tree.path) }
+      unlink(screenshot.path)
+      throw .io(operation: "rename", path: appFiles.path, errno: code)
+    }
 
     let line = step.line() + Data("\n".utf8)
     let written = line.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
@@ -130,6 +139,7 @@ public struct SimRunStore: Sendable {
       ftruncate(fd, off_t(existing.count))
       if let tree { unlink(tree.path) }
       unlink(screenshot.path)
+      if let appFiles { try? FileManager.default.removeItem(at: appFiles) }
       throw .io(operation: "append", path: log, errno: code)
     }
     return step

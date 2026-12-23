@@ -259,6 +259,8 @@ in a form `sim snap` can store is unverified, and the fixture capture task settl
 >
 > - Raw responses and backend output aren't separate evidence kinds. Each row saves its command's stdout and
 >   stderr to `qa/<NN>-<req>.<layer>.txt`.
+> - The app's own files are 1 more kind: `[qa] app_files` names a folder in the data container that `sim snap`
+>   and every flow row of `qa run` copy.
 > - The network capture runs `network dump 25` and reads the dump from the app log.
 > - Each flow gets a folder, `qa/<NN>-<requirement>.flow/`, holding `steps.json`, `batch.json`, `flow.json`,
 >   `video.mp4`, `sheet.png` and `sim/`. Logs go under `qa/logs/<NN>-<req>/`. A recorded batch takes each step's

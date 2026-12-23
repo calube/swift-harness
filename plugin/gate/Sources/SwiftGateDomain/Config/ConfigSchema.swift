@@ -130,7 +130,8 @@ public enum ConfigSchema {
     return QAConfig(
       sessionTimeoutMinutes: reader.integer(table, "session_timeout_minutes", at: path)
         ?? QAConfig.defaultSessionTimeoutMinutes,
-      accessibilityIDs: reader.string(table, "accessibility_ids", at: path))
+      accessibilityIDs: reader.string(table, "accessibility_ids", at: path),
+      appFiles: reader.string(table, "app_files", at: path))
   }
 
   private static func readProve(_ reader: inout Reader, _ root: [String: ConfigValue])

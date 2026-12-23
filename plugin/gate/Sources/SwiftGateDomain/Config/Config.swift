@@ -333,6 +333,16 @@ public struct Config: Sendable, Equatable {
     if let accessibilityIDs = qa.accessibilityIDs {
       requireText(accessibilityIDs, "qa.accessibility_ids")
     }
+    if let appFiles = qa.appFiles {
+      let allowed =
+        "a folder relative to the app's data container, such as "
+        + "\"Library/Application Support/Diagnostics\""
+      if appFiles.split(separator: "/").contains(".") {
+        issues.append(.outOfRange(path: "qa.app_files", value: appFiles, allowed: allowed))
+      } else {
+        requireRepoRelativePath(appFiles, "qa.app_files", allowed: allowed)
+      }
+    }
     for (index, path) in prove.productionPaths.enumerated() {
       let fieldPath = "prove.production_paths[\(index)]"
       let allowed = "a path relative to the git toplevel, such as \"contracts/\""

@@ -169,4 +169,43 @@ struct SimStepTests {
       try SimStep.decode(line: try JSONSerialization.data(withJSONObject: object))
     }
   }
+
+  @Test(
+    "a step's app files path round-trips and is left out of the line when there is none, and an empty one fails — catches a copy no reader of the step log can find"
+  )
+  func appFiles() throws {
+    var kept = Self.step(7)
+    #expect(try Self.object(kept.line())["appFiles"] == nil)
+    kept.appFiles = SimStep.appFilesPath(n: 7)
+    #expect(try Self.object(kept.line())["appFiles"] as? String == "steps/007.app-files")
+    #expect(try SimStep.decode(line: kept.line()) == kept)
+
+    var object = try Self.object(kept.line())
+    object["appFiles"] = ""
+    #expect(throws: SimStepDecodingError.invalidValue(line: 1, key: "appFiles", value: "")) {
+      try SimStep.decode(line: try JSONSerialization.data(withJSONObject: object))
+    }
+  }
+
+  @Test(
+    "a snap's JSON and text name the app files' absolute path, or why there are none, and say nothing when none were asked for — catches a lost copy nobody hears about"
+  )
+  func snappedAppFiles() throws {
+    let sim = "/repo/.harness/runs/r1/sim"
+    var step = Self.step(4)
+    let unasked = SimSnapped(runID: "r1", step: step, simDirectory: sim)
+    #expect(try Self.object(unasked.json())["appFiles"] is NSNull)
+    #expect(try Self.object(unasked.json())["appFilesGap"] is NSNull)
+    #expect(!unasked.text.contains("app files"))
+
+    let lost = SimSnapped(runID: "r1", step: step, simDirectory: sim, appFilesGap: "no folder")
+    #expect(try Self.object(lost.json())["appFiles"] is NSNull)
+    #expect(try Self.object(lost.json())["appFilesGap"] as? String == "no folder")
+    #expect(lost.text.hasSuffix("; app files not saved: no folder"))
+
+    step.appFiles = SimStep.appFilesPath(n: 4)
+    let kept = SimSnapped(runID: "r1", step: step, simDirectory: sim)
+    #expect(try Self.object(kept.json())["appFiles"] as? String == "\(sim)/steps/004.app-files")
+    #expect(kept.text.hasSuffix(", app files \(sim)/steps/004.app-files"))
+  }
 }

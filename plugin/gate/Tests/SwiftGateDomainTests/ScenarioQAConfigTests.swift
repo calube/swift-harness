@@ -142,6 +142,33 @@ struct ScenarioQAConfigTests {
     #expect(found == [.emptyValue(path: "qa.accessibility_ids")])
   }
 
+  @Test(
+    "app_files is unset by default and reads a set folder — catches the key rejected or read but ignored"
+  )
+  func appFilesReads() throws {
+    let unset = try ConfigSchema.config(from: root(merging: [:]))
+    #expect(unset.qa.appFiles == nil)
+    let folder = "Library/Application Support/Diagnostics"
+    let set = try ConfigSchema.config(
+      from: root(merging: ["qa": .table(["app_files": .string(folder)])]))
+    #expect(set.qa.appFiles == folder)
+  }
+
+  @Test(
+    "an app_files that is blank, absolute, or steps with . or .. is outOfRange — catches evidence copied from outside the app's data container, or the whole container copied at every step",
+    arguments: ["  ", "/Users/me/Documents", "../../Shared", "Library/../..", ".", "./Library"]
+  )
+  func appFilesOutsideTheContainerIsAnIssue(_ folder: String) {
+    let found = issues(root(merging: ["qa": .table(["app_files": .string(folder)])]))
+    #expect(
+      found == [
+        .outOfRange(
+          path: "qa.app_files", value: folder,
+          allowed: "a folder relative to the app's data container, such as "
+            + "\"Library/Application Support/Diagnostics\"")
+      ])
+  }
+
   @Test("an unknown [qa] key is a config issue — catches a typo read as the default timeout")
   func unknownQAKeyIsAnIssue() {
     let found = issues(root(merging: ["qa": .table(["session_timeout": .integer(10)])]))

@@ -69,9 +69,11 @@ managed_files = ["docs/index.md", "AGENTS.md"]
 # enabled = false
 
 # Simulator QA: `swiftgate sim up` holds its device until `sim down`, the agent-device session
-# ends, or this many minutes pass (1 to 240).
+# ends, or this many minutes pass (1 to 240). `app_files` names a folder in the app's data
+# container that `sim snap` and `qa run` copy into the run as evidence.
 # [qa]
 # session_timeout_minutes = 30
+# app_files = "Library/Application Support/Diagnostics"
 
 # Dependency scenarios `swiftgate sim up --scenario <name>` may launch the app in. Each name is a
 # case of the app's `enum Scenario: String` (bootstrap stamps `Scenario.swift` with `live` beside

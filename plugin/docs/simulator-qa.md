@@ -17,6 +17,7 @@ checks into plan state, and `qa stage` copies them back. Read it when you write,
 | Rewriting a flow row with `qa adopt --repair` | [`simulator-qa-flow-repair.md`](simulator-qa-flow-repair.md) |
 | Staging 1 requirement's checks for a repair with `qa stage` | [`simulator-qa-stage.md`](simulator-qa-stage.md) |
 | `sim up`, `sim verify` and `sim down` | [`simulator-qa-sim.md`](simulator-qa-sim.md) |
+| Keeping the log and trace files the app writes | [`simulator-qa-app-files.md`](simulator-qa-app-files.md) |
 | Which controls `sim verify`'s accessibility audit judges | [`simulator-qa-audit.md`](simulator-qa-audit.md) |
 
 Rule ids are in [`standards.md` § Rule id index](standards.md#rule-id-index).
