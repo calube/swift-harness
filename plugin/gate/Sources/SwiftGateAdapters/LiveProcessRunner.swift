@@ -44,12 +44,12 @@ public struct LiveProcessRunner: ProcessRunner {
     -> ProcessOutput
   {
     guard let lock = MachineLockScope.current,
-      MachineLock.covers(executable: invocation.executable, arguments: invocation.arguments)
+      let hold = lock.hold(executable: invocation.executable, arguments: invocation.arguments)
     else { return try await launch(invocation) }
     // The child runs inside this hold: a `swiftgate` it starts would wait for it forever.
     var held = invocation
     held.environmentOverlay.updateValue(nil, forKey: MachineLock.variable)
-    return try await lock.holding(for: invocation.executable) {
+    return try await lock.holding(for: invocation.executable, as: hold) {
       [held] () async throws(ProcessRunnerError) in try await launch(held)
     }
   }

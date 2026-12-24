@@ -58,6 +58,12 @@ crash trace, rerun `swift test` yourself.
 | an absolute file path | Each `swift build`, `swift test`, `xcodebuild` action and build of swiftgate itself waits for an exclusive `flock` on the file, as `lockf -k <file> <command>` does. After 30 minutes the run is blocked (exit 2). Hooks and brownfield commands don't take it |
 | anything else | Exit 2 |
 
+| `SWIFTGATE_MACHINE_LOCK_BUILDS` | Effect |
+|---|---|
+| unset or empty | Builds take the machine lock exclusively, one at a time |
+| `shared` | Builds and `swift test` take a shared `flock`, so they run side by side; `xcodebuild test` and `test-without-building` still wait until they have the machine alone. For a machine that already caps its runs. Overlapping builds hold a test run back until they all end. `bin/swiftgate`'s build of swiftgate itself stays exclusive. No effect without `SWIFTGATE_MACHINE_LOCK` |
+| anything else | Exit 2 when the lock is set |
+
 `prove`, `stress` and `reach` cover host (T1) tests only. At `ready`, `check` notes that
 simulator prove and stress did not run, and that note never reads as green.
 
