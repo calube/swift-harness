@@ -182,6 +182,32 @@ struct TestlintRulesTests {
       result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == [5, 9, 13])
   }
 
+  @Test("Optional bindings read their initializer — catches missing the implicit input in if let")
+  func optionalBindingInputs() throws {
+    for (body, expected) in [
+      ("if let n { #expect(n > 0) }", []),
+      ("if let n = n { #expect(n > 0) }", []),
+      ("guard let n else { return }; #expect(n > 0)", []),
+      ("guard let n = n else { return }; #expect(n > 0)", []),
+      ("let n: Int? = 3; if let n { #expect(n > 0) }", [5]),
+      ("let n: Int? = 3; guard let n else { return }; #expect(n > 0)", [5]),
+    ] as [(String, [Int])] {
+      let text = """
+        import Testing
+        @Test(arguments: [Int?(1)])
+        func first(_ n: Int?) { \(body) }
+        @Test(arguments: [Int?(2)])
+        func second(_ n: Int?) { \(body) }
+        """
+      let result = try RuleEngine(rules: RuleCatalog.testlint).run(
+        [SourceInput(path: "Tests/AppTests/Optional.swift", text: text)],
+        context: RuleContext(scopes: StaticModuleScopes()))
+      #expect(
+        result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == expected,
+        "\(body)")
+    }
+  }
+
   @Test("duplicates are found across files — catches a copy in a sibling file")
   func duplicateAcrossFiles() throws {
     let body = "import Testing\n@Test(\"n — c\")\nfunc a() {\n  #expect(f() == 1)\n}\n"

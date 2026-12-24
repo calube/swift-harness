@@ -438,14 +438,19 @@ struct DuplicateTestRule: Rule {
     else { return [] }
     let parameters = test.decl.signature.parameterClause.parameters
     let names = Set(parameters.map { ($0.secondName ?? $0.firstName).text })
-    // Match the nearest declaration, excluding the member name in expressions like input.value.
+    let references = body.descendants(of: DeclReferenceExprSyntax.self).compactMap { ref in
+      ref.parent?.as(MemberAccessExprSyntax.self)?.declName.id == ref.id ? nil : ref.baseName
+    }
+    // A shorthand binding reads the nearest outer declaration before introducing its own name.
+    let shorthand = body.descendants(of: OptionalBindingConditionSyntax.self).compactMap {
+      binding in
+      binding.initializer == nil
+        ? binding.pattern.as(IdentifierPatternSyntax.self)?.identifier : nil
+    }
     let used = Set(
-      body.descendants(of: DeclReferenceExprSyntax.self).compactMap { ref -> SyntaxIdentifier? in
-        guard names.contains(ref.baseName.text),
-          ref.parent?.as(MemberAccessExprSyntax.self)?.declName.id != ref.id,
-          let identifier = Identifier(ref.baseName)
-        else { return nil }
-        return ref.lookup(identifier).first?.names.first?.syntax.id
+      (references + shorthand).compactMap { token -> SyntaxIdentifier? in
+        guard names.contains(token.text), let identifier = Identifier(token) else { return nil }
+        return token.lookup(identifier).first?.names.first?.syntax.id
       })
     guard parameters.contains(where: { used.contains($0.id) }) else { return [] }
     var cases = Set<[[String]]>()
