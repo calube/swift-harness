@@ -159,7 +159,11 @@ public struct ViewServerEnsurer: Sendable {
       do {
         // A stored async closure that sleeps aborts the process with "freed pointer was not the
         // last allocation", so the real sleep is called here, not through a default closure.
-        if let wait { try await wait(step) } else { try await Task.sleep(for: step) }
+        if let wait {
+          try await wait(step)
+        } else {
+          try await Task.sleep(for: step)  // swiftgate:allow det.task-sleep — live server poll
+        }
       } catch {
         return nil
       }
