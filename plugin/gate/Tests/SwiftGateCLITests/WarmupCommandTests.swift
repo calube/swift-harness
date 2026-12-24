@@ -314,11 +314,11 @@ struct WarmupSeedCheckoutTests {
       "-C", checkout.path(percentEncoded: false), "rev-parse", "--show-toplevel"
     ).trimmingCharacters(in: .whitespacesAndNewlines)
     let common = URL(filePath: "\(root)/.git", directoryHint: .isDirectory)
-    let names = (1...4).map {
-      try? TaskWorktree.slotPath(
+    let slots = try (1...4).map {
+      try TaskWorktree.slotPath(
         commonDirectory: common.path(percentEncoded: false), plan: Self.plan, number: $0)
     }
-    defer { Self.remove(clone, slots: names.compactMap { $0 }) }
+    defer { Self.remove(clone, slots: slots) }
     let runner = FakeAreaCommandRunner { _ in .passed }
 
     let outcome = try await WarmupCommand.warm(
@@ -326,7 +326,6 @@ struct WarmupSeedCheckoutTests {
       seedCheckout: URL(filePath: planCheckout, directoryHint: .isDirectory), plan: Self.plan,
       dependencies: clone.dependencies(runner: runner))
 
-    let slots = try names.map { try #require($0) }
     #expect(outcome.slots == slots)
     let base = try await clone.git("rev-parse", "HEAD").trimmingCharacters(
       in: .whitespacesAndNewlines)
@@ -397,18 +396,17 @@ struct WarmupSeedCheckoutTests {
     let root = try await clone.git("rev-parse", "--show-toplevel").trimmingCharacters(
       in: .whitespacesAndNewlines)
     let common = URL(filePath: "\(root)/.git", directoryHint: .isDirectory)
-    let names = (1...4).map {
-      try? TaskWorktree.slotPath(
+    let slots = try (1...4).map {
+      try TaskWorktree.slotPath(
         commonDirectory: common.path(percentEncoded: false), plan: Self.plan, number: $0)
     }
-    defer { Self.remove(clone, slots: names.compactMap { $0 }) }
+    defer { Self.remove(clone, slots: slots) }
     let runner = FakeAreaCommandRunner { _ in .passed }
 
     let outcome = try await WarmupCommand.warm(
       directory: clone.root, areaNames: ["AppFeature"], seedCheckout: checkout, plan: Self.plan,
       dependencies: clone.dependencies(runner: runner))
 
-    let slots = try names.map { try #require($0) }
     #expect(outcome.slots == slots)
     for slot in slots {
       let gitDir = try await clone.git("-C", slot, "rev-parse", "--absolute-git-dir")
@@ -436,11 +434,11 @@ extension WarmupSeedCheckoutTests {
     let root = try await clone.git("rev-parse", "--show-toplevel").trimmingCharacters(
       in: .whitespacesAndNewlines)
     let common = URL(filePath: "\(root)/.git", directoryHint: .isDirectory)
-    let names = (1...5).map {
-      try? TaskWorktree.slotPath(
+    let slots = try (1...5).map {
+      try TaskWorktree.slotPath(
         commonDirectory: common.path(percentEncoded: false), plan: Self.plan, number: $0)
     }
-    defer { Self.remove(clone, slots: names.compactMap { $0 }) }
+    defer { Self.remove(clone, slots: slots) }
     let runner = FakeAreaCommandRunner { _ in .passed }
     let xcodebuild = FakeXcodebuild()
     var dependencies = clone.dependencies(runner: runner)
@@ -450,7 +448,6 @@ extension WarmupSeedCheckoutTests {
       directory: clone.root, areaNames: nil, seedCheckout: checkout, plan: Self.plan,
       dependencies: dependencies)
 
-    let slots = try names.map { try #require($0) }
     #expect(outcome.slots == Array(slots.prefix(4)))
     let qa = try #require(outcome.qaSlot)
     #expect(qa == slots[4])

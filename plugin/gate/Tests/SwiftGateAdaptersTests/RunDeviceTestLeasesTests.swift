@@ -193,7 +193,7 @@ struct RunDeviceTestLeasesTests {
   func waitComesOffTheBound() async throws {
     let wall = VirtualHoldClock()
     let clock = SimHoldClock(now: wall.clock.now, sleep: { _ in try await RunDeviceRig.never() })
-    let slow = SlowLeases { try? await wall.clock.sleep(.seconds(200)) }
+    let slow = SlowLeases { await wall.advance(.seconds(200)) }
     let base = LeasedDeviceAreaRunnerTests.replaying([.passed])
 
     let outcome = await LeasedDeviceAreaRunner(base: base, leases: slow, clock: clock)

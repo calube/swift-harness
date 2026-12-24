@@ -497,11 +497,16 @@ struct BrownfieldMergeCheckTests {
     }
     let runner = FakeAreaCommandRunner { request in
       if let junit = request.junitPath {
-        try? FileManager.default.createDirectory(
-          atPath: (junit as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-        let companion = JUnitReports.companionPaths(of: junit)[0]
-        FileManager.default.createFile(atPath: junit, contents: reports[0])
-        FileManager.default.createFile(atPath: companion, contents: reports[1])
+        do {
+          let target = URL(filePath: junit)
+          try FileManager.default.createDirectory(
+            at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+          try reports[0].write(to: target)
+          try reports[1].write(to: URL(filePath: JUnitReports.companionPaths(of: junit)[0]))
+        } catch {
+          Issue.record(error)
+          return .failed(exit: 1, tail: error.localizedDescription, junit: nil)
+        }
       }
       return .passed
     }
@@ -536,11 +541,16 @@ struct BrownfieldMergeCheckTests {
     }
     let runner = FakeAreaCommandRunner { request in
       if let junit = request.junitPath {
-        try? FileManager.default.createDirectory(
-          atPath: (junit as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-        let companion = JUnitReports.companionPaths(of: junit)[0]
-        FileManager.default.createFile(atPath: junit, contents: reports[0])
-        FileManager.default.createFile(atPath: companion, contents: reports[1])
+        do {
+          let target = URL(filePath: junit)
+          try FileManager.default.createDirectory(
+            at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+          try reports[0].write(to: target)
+          try reports[1].write(to: URL(filePath: JUnitReports.companionPaths(of: junit)[0]))
+        } catch {
+          Issue.record(error)
+          return .failed(exit: 1, tail: error.localizedDescription, junit: nil)
+        }
       }
       return .passed
     }

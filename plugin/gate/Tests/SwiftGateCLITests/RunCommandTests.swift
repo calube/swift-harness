@@ -989,10 +989,14 @@ struct RunCommandTests {
       !FileManager.default.fileExists(
         atPath: clone.root.appending(path: RunLayout.treeDirectory).path))
     let events = clone.layout.cloneRoot.appending(path: "events", directoryHint: .isDirectory)
-    let written =
-      (FileManager.default.enumerator(at: events, includingPropertiesForKeys: nil)?
-      .compactMap { $0 as? URL } ?? [])
-      .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+    let files = try #require(
+      FileManager.default.enumerator(at: events, includingPropertiesForKeys: [.isRegularFileKey]))
+    let written = try files.compactMap { entry -> String? in
+      guard let url = entry as? URL,
+        try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+      else { return nil }
+      return try String(contentsOf: url, encoding: .utf8)
+    }
     #expect(written.contains { $0.contains("discover.run") }, "nothing under \(events.path)")
   }
 }

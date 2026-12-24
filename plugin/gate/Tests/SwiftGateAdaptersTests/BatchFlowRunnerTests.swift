@@ -360,7 +360,13 @@ struct BatchFlowRunnerTests {
 
     try await AVVideoFrames().frame(video: video, atMs: 600_000, to: png)
 
-    let source = try #require(CGImageSourceCreateWithURL(png as CFURL, nil))
-    #expect(CGImageSourceCreateImageAtIndex(source, 0, nil) != nil)
+    // The captured clip's final distinct frame begins at 3.612 s and ends at 3.825 s.
+    let last = root.appending(path: "expected.png")
+    let first = root.appending(path: "first.png")
+    try await AVVideoFrames().frame(video: video, atMs: 3_700, to: last)
+    try await AVVideoFrames().frame(video: video, atMs: 0, to: first)
+    let actual = try Data(contentsOf: png)
+    #expect(try actual == Data(contentsOf: last))
+    #expect(try actual != Data(contentsOf: first))
   }
 }

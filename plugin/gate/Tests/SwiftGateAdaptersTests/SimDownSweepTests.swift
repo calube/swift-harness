@@ -74,7 +74,7 @@ extension SimDownTests {
     #expect(agent.calls.contains(.releaseStale(udid: recorded.udid)))
     #expect(try store.read(runID: Self.runID) == nil)
     #expect(Self.harnessDevices(simctl).isEmpty)
-    try? store.remove(runID: Self.runID)
+    try store.remove(runID: Self.runID)
     let outcome = try await holding.value
     #expect(outcome == SimHoldOutcome(udid: recorded.udid, end: .released))
   }

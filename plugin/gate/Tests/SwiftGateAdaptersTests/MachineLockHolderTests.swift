@@ -14,7 +14,11 @@ struct MachineLockHolderTests {
   final class Notes: Sendable {
     private let lines = Mutex<[String]>([])
     var all: [String] { lines.withLock { $0 } }
-    func add(_ line: String) { lines.withLock { $0.append(line) } }
+    let appended = AsyncStream<Void>.makeStream()
+    func add(_ line: String) {
+      lines.withLock { $0.append(line) }
+      appended.continuation.yield()
+    }
   }
 
   final class Flag: Sendable {
@@ -96,7 +100,7 @@ struct MachineLockHolderTests {
       group.addTask {
         try await holder.holding(for: "swift") { started.raise() }
       }
-      while notes.all.isEmpty { await Task.yield() }
+      #expect(await notes.appended.stream.receivedBeforeTimeout())
       #expect(!started.isRaised)
       close(other)
       try await group.waitForAll()
@@ -156,17 +160,13 @@ struct MachineLockHolderTests {
     let other = try #require(takeElsewhere())
     let ran = Flag()
 
-    await withTaskGroup(of: ProcessRunnerError?.self) { group in
-      group.addTask {
-        do throws(ProcessRunnerError) {
-          try await holder.holding(for: "swift") { ran.raise() }
-          return nil
-        } catch { return error }
-      }
-      while notes.all.isEmpty { await Task.yield() }
-      group.cancelAll()
-      for await error in group { #expect(error == .cancelled(executable: "swift")) }
+    let waiting = Task {
+      try await holder.holding(for: "swift") { ran.raise() }
     }
+    #expect(await notes.appended.stream.receivedBeforeTimeout())
+    waiting.cancel()
+    let error = await #expect(throws: ProcessRunnerError.self) { try await waiting.value }
+    #expect(error == .cancelled(executable: "swift"))
 
     #expect(!ran.isRaised)
     close(other)

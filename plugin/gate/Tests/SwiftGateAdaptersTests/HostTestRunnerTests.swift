@@ -112,7 +112,7 @@ struct HostTestRunnerTests {
     defer { executor.stop() }
 
     for (limit, expected) in [(BuildJobs(count: 6), 1), (nil, 2)] as [(BuildJobs?, Int)] {
-      let swiftPM = OverlapCountingSwiftPM(releaseAt: expected)
+      let swiftPM = OverlapCountingSwiftPM(releaseAt: expected, executor: executor)
       let runner = HostTestRunner(
         swiftPM: swiftPM, root: Fixture.checkoutRoot, buildJobs: limit)
       // On one thread that runs work in order, a call that yields lets every package already
@@ -178,11 +178,15 @@ struct HostTestRunnerTests {
 private struct OverlapCountingSwiftPM: SwiftPM {
   actor Gate {
     private let releaseAt: Int
+    private let executor: DedicatedThreadExecutor
     private var running = 0
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private(set) var most = 0
 
-    init(releaseAt: Int) { self.releaseAt = releaseAt }
+    init(releaseAt: Int, executor: DedicatedThreadExecutor) {
+      self.releaseAt = releaseAt
+      self.executor = executor
+    }
 
     func enter() async {
       running += 1
@@ -190,8 +194,10 @@ private struct OverlapCountingSwiftPM: SwiftPM {
       guard most < releaseAt else {
         for call in waiting { call.resume() }
         waiting = []
-        // Lets a call that shouldn't overlap this one arrive before this one leaves.
-        for _ in 0..<100 { await Task.yield() }
+        // Drain the executor's already queued calls before leaving the gate.
+        await withCheckedContinuation { continuation in
+          executor.run { continuation.resume() }
+        }
         return
       }
       await withCheckedContinuation { waiting.append($0) }
@@ -202,7 +208,9 @@ private struct OverlapCountingSwiftPM: SwiftPM {
 
   let gate: Gate
 
-  init(releaseAt: Int) { gate = Gate(releaseAt: releaseAt) }
+  init(releaseAt: Int, executor: DedicatedThreadExecutor) {
+    gate = Gate(releaseAt: releaseAt, executor: executor)
+  }
 
   func test(_ request: SwiftTestRequest) async throws(SwiftPMError) -> SwiftTestRun {
     await gate.enter()

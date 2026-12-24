@@ -551,8 +551,12 @@ struct BuildTimeBoxTests {
       sleep: { seconds in
         clock.sleep(seconds)
         if clock.slept.count == 2 {
-          try? FileManager.default.copyItem(
-            at: records.appending(path: watchlist), to: workflows.appending(path: watchlist))
+          do {
+            try FileManager.default.copyItem(
+              at: records.appending(path: watchlist), to: workflows.appending(path: watchlist))
+          } catch {
+            Issue.record(error)
+          }
         }
       })
     let report = try #require(result.report, "\(result.message)")
@@ -643,7 +647,11 @@ struct BuildTimeBoxTests {
       sleep: { seconds in
         clock.sleep(seconds)
         if !FileManager.default.fileExists(atPath: output.path) {
-          try? scenario.write(output, Data())
+          do {
+            try scenario.write(output, Data())
+          } catch {
+            Issue.record(error)
+          }
         }
       })
     #expect(late.verdict == .green, "\(late.message)")

@@ -41,16 +41,27 @@ struct QATreePoolTests {
 
     let first = try await trees.withScratchTree(scenario.qaTree(at: scenario.contract)) { tree in
       let marker = simUpBuild(tree.path).appending(path: "Build/marker")
-      try? FileManager.default.createDirectory(
-        at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try? Data("built\n".utf8).write(to: marker)
+      do {
+        try FileManager.default.createDirectory(
+          at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("built\n".utf8).write(to: marker)
+      } catch {
+        Issue.record(error)
+      }
       return tree.path
     }
     #expect(try scenario.pool.state().firstFree?.path == first)
     let second = try await trees.withScratchTree(scenario.qaTree(at: scenario.userTip)) { tree in
-      (
+      let head: String?
+      do {
+        head = try await scenario.git("rev-parse", "HEAD", in: tree.path)
+      } catch {
+        Issue.record(error)
+        head = nil
+      }
+      return (
         path: tree.path,
-        head: try? await scenario.git("rev-parse", "HEAD", in: tree.path),
+        head: head,
         warm: FileManager.default.fileExists(
           atPath: simUpBuild(tree.path).appending(path: "Build/marker").path)
       )
