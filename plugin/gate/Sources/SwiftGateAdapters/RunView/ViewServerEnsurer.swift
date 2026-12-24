@@ -129,8 +129,7 @@ public struct ViewServerEnsurer: Sendable {
   }
 
   /// Starts the server with its output going to the registry's log; returns its pid.
-  private func launch(executable: String, arguments: [String], directory: String) throws -> Int32
-  {
+  private func launch(executable: String, arguments: [String], directory: String) throws -> Int32 {
     do {
       try FileManager.default.createDirectory(
         at: registry.log.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -193,4 +192,3 @@ public struct LiveViewServerProbe: ViewServerProbing {
     return (object["pid"] as? Int) == Int(record.pid)
   }
 }
-

@@ -54,7 +54,8 @@ struct SimTapTargetTests {
     let captured = try #require(
       try JSONSerialization.jsonObject(with: try Fixture.data("\(Self.row)/sim/report.json"))
         as? [String: Any])
-    let trialNote = try #require((captured["notes"] as? [[String: Any]])?.first?["message"] as? String)
+    let trialNote = try #require(
+      (captured["notes"] as? [[String: Any]])?.first?["message"] as? String)
     #expect(trialNote.hasPrefix("144 findings"), "\(trialNote)")
 
     let report = try Self.judged()
@@ -74,7 +75,9 @@ struct SimTapTargetTests {
     let small = report.notes.filter { $0.rule == SimAuditScope.tapTargetRuleID }
     #expect(small.count == 1, "\(report.notes)")
     let message = try #require(small.first?.message)
-    for id in ["cart.line.muffin.increment", "cart.line.muffin.decrement", "cart.line.latte.remove"] {
+    for id in [
+      "cart.line.muffin.increment", "cart.line.muffin.decrement", "cart.line.latte.remove",
+    ] {
       #expect(message.contains(id), "\(message)")
     }
     #expect(message.contains("20×19 pt"), "\(message)")

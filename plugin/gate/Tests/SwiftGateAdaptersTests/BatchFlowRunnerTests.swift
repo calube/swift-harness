@@ -305,8 +305,9 @@ struct BatchFlowRunnerTests {
     try Fixture.data("QA/short-state/recorded-short.video.mp4").write(to: video)
 
     let missing = await BatchFlowRunner(
-      agentDevice: LiveAgentDevice(runner: try Self.shortStateRunner("recorded-short", status: 0)))
-      .commitFrames(outcome.frames, video: video, store: run.store)
+      agentDevice: LiveAgentDevice(runner: try Self.shortStateRunner("recorded-short", status: 0))
+    )
+    .commitFrames(outcome.frames, video: video, store: run.store)
 
     #expect(missing == [])
     let steps = try run.store.steps()
@@ -337,8 +338,9 @@ struct BatchFlowRunnerTests {
       flow: "QA/short-state/short-state.flow.json", recordTo: Self.recordedShortVideo)
 
     let missing = await BatchFlowRunner(
-      agentDevice: LiveAgentDevice(runner: try Self.shortStateRunner("recorded-short", status: 0)))
-      .commitFrames(outcome.frames, video: nil, store: run.store)
+      agentDevice: LiveAgentDevice(runner: try Self.shortStateRunner("recorded-short", status: 0))
+    )
+    .commitFrames(outcome.frames, video: nil, store: run.store)
 
     #expect(missing.count == 2, "\(missing)")
     #expect(missing.allSatisfy { $0.hasSuffix("no video to take its screenshot from") })

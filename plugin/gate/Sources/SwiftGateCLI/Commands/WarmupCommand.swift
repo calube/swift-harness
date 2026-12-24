@@ -347,8 +347,9 @@ struct WarmupCommand: AsyncParsableCommand {
         (Warmup.seedRequest(
           area: area, checkout: path, layout: layout, tree: tree, deadline: deadline)
           ?? Warmup.proveSeedRequest(
-            area: area, checkout: path, layout: layout, tree: tree, deadline: deadline)
-        ).map { (path, $0) }
+            area: area, checkout: path, layout: layout, tree: tree, deadline: deadline)).map {
+            (path, $0)
+          }
       }
     }
     let built = await withTaskGroup(of: (Int, WarmupSeedBuild).self) { group in

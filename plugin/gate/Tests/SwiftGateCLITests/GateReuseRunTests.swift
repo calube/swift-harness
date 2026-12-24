@@ -87,7 +87,9 @@ struct GateReuseRunTests {
         root: checkout, runner: scenario.runner, sourceHash: Self.sourceHash
       )?.inputs(tier: .merge, base: "main"))
     #expect(inputs.mergeBase == scenario.userTip)
-    #expect(inputs.treeHash == (try await scenario.git("rev-parse", "HEAD^{tree}", in: scenario.checkout)))
+    #expect(
+      inputs.treeHash == (try await scenario.git("rev-parse", "HEAD^{tree}", in: scenario.checkout))
+    )
     #expect(try await key() == first)
     #expect(try await key(sourceHash: nil) == nil)
 

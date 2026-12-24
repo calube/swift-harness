@@ -40,7 +40,8 @@ struct XcodeTestDestinationTests {
       XcodeTestDestination.leased(test, udid: "CLONE-UDID")
         == "xcodebuild test -project Aidoku.xcodeproj -scheme Aidoku -destination 'id=CLONE-UDID' "
         + "-skipMacroValidation -skipPackagePluginValidation "
-        + "-only-testing:'AidokuUITests/MainFlowUITests' -resultBundlePath '/tmp/run/qa/01.xcresult'")
+        + "-only-testing:'AidokuUITests/MainFlowUITests' -resultBundlePath '/tmp/run/qa/01.xcresult'"
+    )
   }
 
   @Test(
@@ -49,11 +50,15 @@ struct XcodeTestDestinationTests {
   func readsTheOSVersion() {
     #expect(
       XcodeTestDestination.simulator(
-        in: "xcodebuild test -scheme App -destination \"platform=iOS Simulator,name=iPhone 17,OS=26.2\"")
+        in:
+          "xcodebuild test -scheme App -destination \"platform=iOS Simulator,name=iPhone 17,OS=26.2\""
+      )
         == XcodeTestDestination(device: "iPhone 17", os: "26.2"))
     #expect(
       XcodeTestDestination.simulator(
-        in: "xcodebuild test -scheme App -destination 'platform=iOS Simulator,OS=latest,name=iPhone 17'")
+        in:
+          "xcodebuild test -scheme App -destination 'platform=iOS Simulator,OS=latest,name=iPhone 17'"
+      )
         == XcodeTestDestination(device: "iPhone 17", os: nil))
   }
 
@@ -83,7 +88,8 @@ struct XcodeTestDestinationTests {
     "a destination spelt with backslash escapes, which the text can't be matched against, names no simulator to lease and is left alone — catches a command broken by the rewrite, or a clone leased for a command still run as written"
   )
   func unmatchableSpellingIsLeftAlone() {
-    let escaped = #"xcodebuild test -scheme App -destination platform=iOS\ Simulator,name=iPhone\ 17"#
+    let escaped =
+      #"xcodebuild test -scheme App -destination platform=iOS\ Simulator,name=iPhone\ 17"#
     let quoted = "xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'"
 
     #expect(XcodeTestDestination.simulator(in: escaped) == nil)

@@ -19,7 +19,8 @@ struct RunViewReaderWindowTests {
     let file = repository.events.appending(path: "build.jsonl")
     try repository.write(try RunViewReaderTests.lines("events/build.jsonl"), to: file)
     let before = try #require(
-      RunViewEventWindow.startTime(of: RunViewReaderTests.buildRun)?.addingTimeInterval(-2 * 86_400))
+      RunViewEventWindow.startTime(of: RunViewReaderTests.buildRun)?.addingTimeInterval(-2 * 86_400)
+    )
     try HarnessEventFiles(root: repository.checkout).append(
       HarnessEvent(
         eventID: "halt-2-days-early", time: before, source: HarnessEventSource(route: nil),
@@ -58,7 +59,8 @@ struct RunViewReaderWindowTests {
   func newestBuildRunByName() throws {
     let repository = try Repository()
     defer { repository.remove() }
-    let reader = RunViewReader(commonDirectory: repository.common, stateRoot: .tree(repository.checkout))
+    let reader = RunViewReader(
+      commonDirectory: repository.common, stateRoot: .tree(repository.checkout))
     #expect(reader.newestBuildRunName() == RunViewReaderTests.buildRun)
     let later = "20261005T000000Z-00000001"
     try Repository.make(

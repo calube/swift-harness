@@ -114,6 +114,7 @@ struct TaskReturnCommitOrderTests {
       task: taskReturn.task, outcome: taskReturn.outcome,
       commits: ["25bd815", "0000000", "8d8c74f"], gate: taskReturn.gate, review: nil,
       testsAdded: [], notes: taskReturn.notes, designConflict: nil)
-    #expect(TaskReturnCommitRefill.reorder(foreign, branchCommits: branch, range: Self.range) == nil)
+    #expect(
+      TaskReturnCommitRefill.reorder(foreign, branchCommits: branch, range: Self.range) == nil)
   }
 }

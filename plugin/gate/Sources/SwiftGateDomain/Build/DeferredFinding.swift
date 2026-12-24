@@ -42,7 +42,8 @@ public struct DeferredFinding: Sendable, Equatable, Encodable {
   {
     deferrals.filter {
       $0.task != task.id
-        && ($0.sibling == task.id || (task.deps.contains($0.task) && task.deps.contains($0.sibling)))
+        && ($0.sibling == task.id
+          || (task.deps.contains($0.task) && task.deps.contains($0.sibling)))
     }
   }
 

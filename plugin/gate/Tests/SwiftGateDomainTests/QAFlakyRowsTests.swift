@@ -44,10 +44,11 @@ struct QAFlakyRowsTests {
         FlowRowVerdict(requirement: "req-finished", runs: [Self.redRun], appShownCorrect: true),
         FlowRowVerdict(requirement: "req-remaining", runs: [Self.redRun], appShownCorrect: true),
       ])
-    let notes = try #require(
-      try JSONSerialization.jsonObject(
-        with: try Fixture.data("BuildReturn/no-repair/fix-return.json")) as? [String: Any]
-    )["notes"] as? String
+    let notes =
+      try #require(
+        try JSONSerialization.jsonObject(
+          with: try Fixture.data("BuildReturn/no-repair/fix-return.json")) as? [String: Any]
+      )["notes"] as? String
     #expect(
       FlowRowVerdict.parse(notes: try #require(notes)) == [
         FlowRowVerdict(
@@ -61,8 +62,9 @@ struct QAFlakyRowsTests {
   )
   func appDefectLineIsNotShownCorrect() throws {
     let line = try #require(
-      try Fixture.text("QA/racy-pass/fixer-flow-rows.txt").split(separator: "\n").last)
-      .replacingOccurrences(of: "flow-side: no: contract gap: held:", with: "flow-side: no:")
+      try Fixture.text("QA/racy-pass/fixer-flow-rows.txt").split(separator: "\n").last
+    )
+    .replacingOccurrences(of: "flow-side: no: contract gap: held:", with: "flow-side: no:")
     #expect(FlowRowVerdict.parse(notes: line).map(\.appShownCorrect) == [false])
     let unnamed = line.replacingOccurrences(of: "(qa runs \(Self.redRun))", with: "(qa runs )")
     #expect(FlowRowVerdict.parse(notes: unnamed) == [])

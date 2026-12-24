@@ -193,7 +193,8 @@ struct RunViewValidationHistoryTests {
     #expect(message.hasSuffix("…"))
     #expect(whole.hasPrefix(String(message.dropLast())))
     #expect(message.hasPrefix("sim verify RED: sim.a11y-label"))
-    #expect(try #require(view.validation?.rows.first { $0.row == 2 }).message
-      == report.rows.first { $0.row == 2 }?.message)
+    #expect(
+      try #require(view.validation?.rows.first { $0.row == 2 }).message
+        == report.rows.first { $0.row == 2 }?.message)
   }
 }

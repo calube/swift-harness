@@ -50,14 +50,15 @@ struct AddedTestsRunTests {
   func capturedStepsTestNoArea() throws {
     let steps = try Self.capturedSliceSteps()
     #expect(GateStepTiming.testedAreas(in: steps) == [])
-    let tested = steps + [
-      GateStepTiming(
-        step: .areaTest, tier: nil, milliseconds: 4374, verdict: .green, derivedData: .warm,
-        area: "AppFeature"),
-      GateStepTiming(
-        step: .areaTest, tier: nil, milliseconds: 1, verdict: .red, derivedData: .none,
-        area: "AppFeature"),
-    ]
+    let tested =
+      steps + [
+        GateStepTiming(
+          step: .areaTest, tier: nil, milliseconds: 4374, verdict: .green, derivedData: .warm,
+          area: "AppFeature"),
+        GateStepTiming(
+          step: .areaTest, tier: nil, milliseconds: 1, verdict: .red, derivedData: .none,
+          area: "AppFeature"),
+      ]
     #expect(GateStepTiming.testedAreas(in: tested) == ["AppFeature"])
     #expect(
       GateStepTiming.testedAreas(in: steps.filter { $0.area == nil }) == nil,

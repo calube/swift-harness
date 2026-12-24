@@ -501,12 +501,12 @@ public enum PlanLintValidation {
           ? "a \(gate) Reason excuses it only on its 1 reason-only row and naming the tier "
             + "that runs the whole suites, \(tiers), such as `\(gateReasonKind): final runs "
             + "every area's whole suite`"
-        : reasons.isEmpty
-        ? "add a flow row for its journey, or open its row's Reason with what stops a flow: "
-          + obstacles
-        : "its Reason names no obstacle a flow can't pass, and unit or acceptance tests never "
-          + "stand in for a flow; add a flow row for its journey, or open the Reason with what "
-          + "stops a flow: " + obstacles
+          : reasons.isEmpty
+            ? "add a flow row for its journey, or open its row's Reason with what stops a flow: "
+              + obstacles
+            : "its Reason names no obstacle a flow can't pass, and unit or acceptance tests never "
+              + "stand in for a flow; add a flow row for its journey, or open the Reason with what "
+              + "stops a flow: " + obstacles
       findings.append(
         try Finding(
           ruleID: screenWithoutFlowRuleID, severity: .major, file: file,

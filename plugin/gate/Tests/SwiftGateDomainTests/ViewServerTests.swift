@@ -37,7 +37,9 @@ struct ViewServerTests {
         == .start(preferredPort: nil))
   }
 
-  @Test("a record encodes and decodes to itself and names its URL — catches a record the next call can't read")
+  @Test(
+    "a record encodes and decodes to itself and names its URL — catches a record the next call can't read"
+  )
   func recordRoundTrip() throws {
     let decoded = try ViewServerRecord.decode(try Self.record.encoded())
     #expect(decoded == Self.record)
@@ -133,7 +135,8 @@ struct ViewServerTests {
         launchedAt: runStart.addingTimeInterval(-3_600)) == dayBefore)
     let contract = "20261002T043000Z-0badc0de"
     #expect(
-      RunViewEventWindow.since(buildRun: run, gateRuns: [contract, "20261004T050310Z-ed998508"], launchedAt: nil)
+      RunViewEventWindow.since(
+        buildRun: run, gateRuns: [contract, "20261004T050310Z-ed998508"], launchedAt: nil)
         == RunViewEventWindow.startTime(of: contract))
     let launched = runStart.addingTimeInterval(-3 * 86_400)
     #expect(

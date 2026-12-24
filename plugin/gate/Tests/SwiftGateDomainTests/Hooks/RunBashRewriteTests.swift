@@ -210,7 +210,8 @@ struct RunBashRewriteTests {
   func isolationPreservesCommand() async throws {
     let shell = try ProfileShell()
     defer { shell.remove() }
-    let command = "mkdir -p 'a b' && cd 'a b' && printf '%s\\n' \"it's\" '$HOME' && pwd -P | "
+    let command =
+      "mkdir -p 'a b' && cd 'a b' && printf '%s\\n' \"it's\" '$HOME' && pwd -P | "
       + "sed 's#.*/##'; python3 - <<'PY'\nprint('q\\'s')\nPY\nexit 3"
 
     let isolated = RunBashRewrite.isolated(command)

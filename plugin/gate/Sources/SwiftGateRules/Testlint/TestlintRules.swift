@@ -436,15 +436,19 @@ struct DuplicateTestRule: Rule {
       let last = arguments.last, last.label?.text == "arguments",
       let table = last.expression.as(ArrayExprSyntax.self)
     else { return [] }
-    let parameters = Set(test.decl.signature.parameterClause.parameters.map {
-      ($0.secondName ?? $0.firstName).text
-    })
-    guard body.descendants(of: DeclReferenceExprSyntax.self).contains(where: {
-      parameters.contains($0.baseName.text) && $0.parent?.is(MemberAccessExprSyntax.self) != true
-    }) else { return [] }
-    return Set(table.elements.map {
-      $0.expression.tokens(viewMode: .sourceAccurate).map(\.text)
-    })
+    let parameters = Set(
+      test.decl.signature.parameterClause.parameters.map {
+        ($0.secondName ?? $0.firstName).text
+      })
+    guard
+      body.descendants(of: DeclReferenceExprSyntax.self).contains(where: {
+        parameters.contains($0.baseName.text) && $0.parent?.is(MemberAccessExprSyntax.self) != true
+      })
+    else { return [] }
+    return Set(
+      table.elements.map {
+        $0.expression.tokens(viewMode: .sourceAccurate).map(\.text)
+      })
   }
 
   let descriptor = RuleDescriptor(

@@ -23,13 +23,14 @@ private enum PriceTracker4 {
   static func steps() throws -> [CutoffStep] {
     let log = try log()
     return try cutoff().decisions.map { decision in
-      let fix = log.events.last { event in
-        if case .returnCheck(let check) = event { return check.task == decision.task }
-        return false
-      }.map { event in
-        if case .returnCheck(let check) = event { return check.fix }
-        return false
-      } ?? false
+      let fix =
+        log.events.last { event in
+          if case .returnCheck(let check) = event { return check.task == decision.task }
+          return false
+        }.map { event in
+          if case .returnCheck(let check) = event { return check.fix }
+          return false
+        } ?? false
       return CutoffRule.step(
         for: decision, stage: log.mergeStage(task: decision.task) ?? .gating, fix: fix,
         beforeMergeQASeconds: 0, mergeGate: .merge, slug: "spec", session: "S")
@@ -53,7 +54,8 @@ struct CutoffStepsTests {
       "\(watchlist.next)")
     #expect(
       watchlist.next.contains(
-        "\"$SG\" build gate-wait spec --tier merge --output <out>/merge-tracker-watchlist.json --json"))
+        "\"$SG\" build gate-wait spec --tier merge --output <out>/merge-tracker-watchlist.json --json"
+      ))
     #expect(
       watchlist.next.contains(
         "\"$SG\" build record-gate spec --kind merge --task tracker-watchlist --run-id <gate run> --session S --json"

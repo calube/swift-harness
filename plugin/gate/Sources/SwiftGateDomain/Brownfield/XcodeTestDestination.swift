@@ -39,7 +39,8 @@ public struct XcodeTestDestination: Sendable, Hashable {
     destination: XcodeTestDestination, values: [String]
   )? {
     var found: [(destination: XcodeTestDestination, value: String)] = []
-    for invocation in ShellSyntax.simpleCommands(in: command) where invocation.name == "xcodebuild" {
+    for invocation in ShellSyntax.simpleCommands(in: command) where invocation.name == "xcodebuild"
+    {
       let arguments = invocation.arguments
       let runsTests = arguments.indices.contains { index in
         testActions.contains(arguments[index])

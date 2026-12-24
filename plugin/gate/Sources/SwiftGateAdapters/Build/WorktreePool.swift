@@ -127,8 +127,8 @@ public struct WorktreePool: Sendable {
     let prove = derived.appending(path: "prove", directoryHint: .isDirectory)
     let files = FileManager.default
     let names = (try? files.contentsOfDirectory(atPath: areas.path)) ?? []
-    if names.contains(where: { files.fileExists(atPath: areas.appending(path: "\($0)/Build").path) })
-    {
+    if names.contains(where: { files.fileExists(atPath: areas.appending(path: "\($0)/Build").path) }
+    ) {
       return true
     }
     let proved = (try? files.contentsOfDirectory(atPath: prove.path)) ?? []

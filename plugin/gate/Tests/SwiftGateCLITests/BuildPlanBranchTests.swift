@@ -459,8 +459,9 @@ struct BuildPlanBranchTests {
     ).write(to: file)
 
     var rules: [String: [TaskReturnFinding.Rule]] = [:]
-    for (name, cwd) in [("plan checkout", scenario.checkout), ("user's checkout", scenario.userTree)]
-    {
+    for (name, cwd) in [
+      ("plan checkout", scenario.checkout), ("user's checkout", scenario.userTree),
+    ] {
       let report = await BuildCheckReturnRun.run(
         file: file.path, plan: PlanBranchScenario.slug,
         git: LiveGit(runner: scenario.runner, repositoryRoot: cwd),

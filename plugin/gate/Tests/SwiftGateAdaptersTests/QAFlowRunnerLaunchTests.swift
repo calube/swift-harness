@@ -71,8 +71,10 @@ struct QAFlowRunnerLaunchTests {
   )
   func capturedLaunches() throws {
     func launches(_ name: String) throws -> [String] {
-      String(decoding: try Fixture.data("AgentDevice/row-launch/\(name).launches.txt"), as: UTF8.self)
-        .split(separator: "\n").map(String.init)
+      String(
+        decoding: try Fixture.data("AgentDevice/row-launch/\(name).launches.txt"), as: UTF8.self
+      )
+      .split(separator: "\n").map(String.init)
     }
     #expect(try launches("live-first") == ["launch: []", "launch: [-harness-scenario success]"])
     #expect(

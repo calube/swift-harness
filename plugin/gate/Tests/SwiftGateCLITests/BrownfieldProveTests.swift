@@ -306,7 +306,8 @@ private final class ReplayingRunner: AreaCommandRunning {
         try? Fixture.data("\(captured)/\(name)").write(to: URL(filePath: path))
       }
     }
-    let exit = (try? Fixture.text("\(captured)/exit"))
+    let exit =
+      (try? Fixture.text("\(captured)/exit"))
       .flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 1
     let tail = (try? Fixture.text("\(captured)/stdout")) ?? ""
     return exit == 0 ? .passed : .failed(exit: exit, tail: tail, junit: nil)

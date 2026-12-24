@@ -235,7 +235,8 @@ public enum RunViewBuilder {
         let finding = RunViewText.cut(deferral.finding, toBytes: RunView.maxBriefBytes)
         if let reason = EventPayloadGuard.rejection(inJSON: finding) {
           damage.append(
-            RunView.Damage(source: "return of \(id)", reason: "deferred finding: \(reason.rawValue)"))
+            RunView.Damage(
+              source: "return of \(id)", reason: "deferred finding: \(reason.rawValue)"))
           return nil
         }
         return RunView.Deferral(

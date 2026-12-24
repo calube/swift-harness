@@ -30,7 +30,8 @@ struct NoRepairSlotRunTests {
       rows: captured.rows.map { row in
         QARow(
           row: row.row, requirement: row.requirement, layer: row.layer, check: row.check,
-          runsAfter: [task], result: row.result, message: row.message, milliseconds: row.milliseconds,
+          runsAfter: [task], result: row.result, message: row.message,
+          milliseconds: row.milliseconds,
           evidence: row.evidence)
       },
       reasonOnly: captured.reasonOnly,

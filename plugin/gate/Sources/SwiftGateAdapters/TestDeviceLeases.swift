@@ -118,7 +118,12 @@ public final class SimulatorDeviceHold: Sendable {
 
   /// Gives the device back, which deletes the clone; a later ``device()`` leases a new one.
   public func release() async {
-    guard let taken = held.withLock({ held in defer { held = nil }; return held }) else { return }
+    guard
+      let taken = held.withLock({ held in
+        defer { held = nil }
+        return held
+      })
+    else { return }
     taken.release.finish()
     // A lease still waiting for its device stops waiting.
     taken.lease.cancel()
@@ -224,8 +229,9 @@ public final class WarmedAreaRunner: AreaCommandRunning {
     else { return await base.run(request) }
     let base = self.base
     let devices = self.devices
+    let release: @Sendable () async -> Void = { await devices.releaseAll() }
     return await LeasedDeviceAreaRunner.withinBound(
-      request, clock: base.clock, onTimeout: { await devices.releaseAll() }
+      request, clock: base.clock, onTimeout: release
     ) { wait in
       let device = await devices.device(for: destination)
       guard let left = wait.handed() else { return nil }

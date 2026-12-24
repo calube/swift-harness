@@ -242,9 +242,11 @@ the [worker brief](docs/process/worker-brief.md).
 
 ```bash
 cd plugin/gate
-swift build && swift test && swift format lint --strict -r Sources Tests Package.swift
+swift build && swift test && \
+  find Sources Tests Package.swift -path Tests/Fixtures -prune -o -type f -name '*.swift' -exec swift format lint --strict {} +
 ```
 
+The format check skips captured tool inputs in `Tests/Fixtures` to preserve their exact bytes.
 `swift test` also runs every `tests/*_test.mjs` (needs `node`) and `tests/shim_test.sh`, and
 reports each as skipped when its interpreter is missing from `PATH`. `claude plugin validate .`
 checks the marketplace manifest, and `claude plugin validate --strict plugin` checks the plugin;

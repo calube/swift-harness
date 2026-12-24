@@ -109,7 +109,8 @@ struct FixingMergeQueueTests {
 
     #expect(Array(retried.keys) == ["watchlist-screen"])
     let resumed = try Date(
-      "2026-10-05T06:10:09.077Z", strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+      "2026-10-05T06:10:09.077Z",
+      strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
     #expect(abs((retried["watchlist-screen"] ?? .distantPast).timeIntervalSince(resumed)) < 0.001)
     #expect(BuildHalts.retried(in: halts, buildRun: Self.buildRun).isEmpty)
     #expect(BuildHalts.retried(in: halts, buildRun: "20261005T000000Z-00000000").isEmpty)

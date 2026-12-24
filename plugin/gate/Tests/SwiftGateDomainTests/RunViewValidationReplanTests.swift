@@ -58,7 +58,8 @@ struct RunViewValidationReplanTests {
         "req-chart-failure",
       ])
     #expect(validation.rows.map(\.row) == [1, 2, 3, 4, 5])
-    #expect(validation.rows.allSatisfy { $0.result == .abandoned && $0.qaRun == PriceTracker4.final })
+    #expect(
+      validation.rows.allSatisfy { $0.result == .abandoned && $0.qaRun == PriceTracker4.final })
     #expect(validation.counts == RunViewValidation.Counts(abandoned: 5))
 
     let retry = try #require(validation.rows.first { $0.requirement == "req-error-retry" })

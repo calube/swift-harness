@@ -104,7 +104,8 @@ struct TestlintRulesTests {
     let result = try RuleEngine(rules: RuleCatalog.testlint).run(
       [SourceInput(path: "Tests/AppTests/Cases.swift", text: text)],
       context: RuleContext(scopes: StaticModuleScopes()))
-    #expect(result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == [7, 9, 13])
+    #expect(
+      result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == [7, 9, 13])
   }
 
   @Test("duplicates are found across files — catches a copy in a sibling file")
