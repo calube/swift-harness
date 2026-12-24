@@ -84,6 +84,29 @@ struct TestlintRulesTests {
     #expect(try lines("test.duplicate", "good/Distinct.swift") == [])
   }
 
+  @Test("Case tables matter when inputs are used — catches losing distinct parameterized coverage")
+  func parameterizedDuplicates() throws {
+    let text = """
+      import Testing
+      @Test("first", arguments: [1, 2])
+      func first(_ n: Int) { #expect(ok(n)) }
+      @Test("different cases", arguments: [3, 4])
+      func second(_ n: Int) { #expect(ok(n)) }
+      @Test("renamed", arguments: [1, 2])
+      func third(_ n: Int) { #expect(ok(n)) }
+      @Test("reordered", arguments: [2, 1,])
+      func reordered(_ n: Int) { #expect(ok(n)) }
+      @Test("unused", arguments: [1])
+      func fourth(_ n: Int) { #expect(ok(0)) }
+      @Test("still unused", arguments: [2])
+      func fifth(_ n: Int) { #expect(ok(0)) }
+      """
+    let result = try RuleEngine(rules: RuleCatalog.testlint).run(
+      [SourceInput(path: "Tests/AppTests/Cases.swift", text: text)],
+      context: RuleContext(scopes: StaticModuleScopes()))
+    #expect(result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == [7, 9, 13])
+  }
+
   @Test("duplicates are found across files — catches a copy in a sibling file")
   func duplicateAcrossFiles() throws {
     let body = "import Testing\n@Test(\"n — c\")\nfunc a() {\n  #expect(f() == 1)\n}\n"

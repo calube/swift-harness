@@ -424,19 +424,43 @@ struct SleepRule: FileRule {
 }
 
 struct DuplicateTestRule: Rule {
+  private struct Key: Hashable {
+    let body: [String]
+    let cases: Set<[String]>
+  }
+
+  /// A shared assertion can cover different inputs. Keep comparing bodies alone when there is
+  /// no literal case table, or the body ignores the parameters.
+  private func cases(of test: TestFunction, in body: CodeBlockSyntax) -> Set<[String]> {
+    guard case .argumentList(let arguments) = test.testAttribute?.arguments,
+      let last = arguments.last, last.label?.text == "arguments",
+      let table = last.expression.as(ArrayExprSyntax.self)
+    else { return [] }
+    let parameters = Set(test.decl.signature.parameterClause.parameters.map {
+      ($0.secondName ?? $0.firstName).text
+    })
+    guard body.descendants(of: DeclReferenceExprSyntax.self).contains(where: {
+      parameters.contains($0.baseName.text) && $0.parent?.is(MemberAccessExprSyntax.self) != true
+    }) else { return [] }
+    return Set(table.elements.map {
+      $0.expression.tokens(viewMode: .sourceAccurate).map(\.text)
+    })
+  }
+
   let descriptor = RuleDescriptor(
     id: "test.duplicate", severity: redSeverity, summary: "test body duplicates another test")
   let scope = RuleScope.testFiles
 
   func check(_ units: [SourceUnit], context: RuleContext) -> [RuleViolation] {
-    var firstByBody: [String: (path: String, line: Int, name: String)] = [:]
+    var firstByBody: [Key: (path: String, line: Int, name: String)] = [:]
     var violations: [RuleViolation] = []
     let ordered = units.sorted { $0.path < $1.path }
     for unit in ordered {
       for test in TestFile(unit).tests {
         guard let body = test.body, !body.statements.isEmpty else { continue }
-        let key = body.statements.tokens(viewMode: .sourceAccurate).map(\.text)
-          .joined(separator: " ")
+        let key = Key(
+          body: body.statements.tokens(viewMode: .sourceAccurate).map(\.text),
+          cases: cases(of: test, in: body))
         let line = unit.line(of: test.decl.funcKeyword.positionAfterSkippingLeadingTrivia)
         if let first = firstByBody[key] {
           violations.append(

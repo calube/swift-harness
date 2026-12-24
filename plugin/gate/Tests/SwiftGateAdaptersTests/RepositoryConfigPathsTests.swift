@@ -18,6 +18,23 @@ struct RepositoryConfigPathsTests {
     return output.stdout.text.split(separator: "\0").map(String.init)
   }
 
+  @Test(
+    "foreign test captures stay out of the harness walk — catches hiding the tests that consume them"
+  )
+  func capturedSources() throws {
+    let collector = SwiftSourceCollector(
+      root: Fixture.harnessCheckout, excluding: try Self.config().exclude)
+    let tests = "plugin/gate/Tests"
+    for capture in [
+      "BrownfieldTrial/price-tracker-3-DetailFeatureTests.swift",
+      "SwiftTest/prove-together-DoubleTests.swift",
+    ] {
+      #expect(collector.isExcluded("\(tests)/Fixtures/\(capture)"))
+      #expect(!collector.isExcluded("\(tests)/SwiftGateDomainTests/\(capture)"))
+    }
+    #expect(!collector.isExcluded("\(tests)/SwiftGateAdaptersTests/HostTestRunnerTests.swift"))
+  }
+
   static func config() throws -> Config {
     try #require(try ConfigLoader().load(repositoryRoot: Fixture.harnessCheckout))
   }
