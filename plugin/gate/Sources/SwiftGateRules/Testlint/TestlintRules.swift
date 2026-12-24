@@ -426,29 +426,74 @@ struct SleepRule: FileRule {
 struct DuplicateTestRule: Rule {
   private struct Key: Hashable {
     let body: [String]
-    let cases: Set<[String]>
+    let cases: Set<[[String]]>
   }
 
-  /// A shared assertion can cover different inputs. Keep comparing bodies alone when there is
-  /// no literal case table, or the body ignores the parameters.
-  private func cases(of test: TestFunction, in body: CodeBlockSyntax) -> Set<[String]> {
+  /// A literal table distinguishes identical assertions only by the columns they read.
+  private func cases(of test: TestFunction, in body: CodeBlockSyntax) -> Set<[[String]]> {
     guard case .argumentList(let arguments) = test.testAttribute?.arguments,
       let last = arguments.last, last.label?.text == "arguments",
       let table = last.expression.as(ArrayExprSyntax.self)
     else { return [] }
-    let parameters = Set(
-      test.decl.signature.parameterClause.parameters.map {
-        ($0.secondName ?? $0.firstName).text
+    let names = test.decl.signature.parameterClause.parameters.map {
+      ($0.secondName ?? $0.firstName).text
+    }
+    let used = Set(
+      body.descendants(of: DeclReferenceExprSyntax.self).compactMap { ref -> String? in
+        let name = ref.baseName.text
+        guard names.contains(name), refersToParameter(ref, in: body) else { return nil }
+        return name
       })
-    guard
-      body.descendants(of: DeclReferenceExprSyntax.self).contains(where: {
-        parameters.contains($0.baseName.text) && $0.parent?.is(MemberAccessExprSyntax.self) != true
-      })
-    else { return [] }
-    return Set(
-      table.elements.map {
-        $0.expression.tokens(viewMode: .sourceAccurate).map(\.text)
-      })
+    guard !used.isEmpty else { return [] }
+    var cases = Set<[[String]]>()
+    for row in table.elements {
+      let columns: [ExprSyntax]
+      if names.count == 1 {
+        columns = [row.expression]
+      } else {
+        guard let tuple = row.expression.as(TupleExprSyntax.self),
+          tuple.elements.count == names.count
+        else { return [] }
+        columns = tuple.elements.map(\.expression)
+      }
+      cases.insert(
+        zip(names, columns).compactMap { name, value in
+          used.contains(name) ? value.tokens(viewMode: .sourceAccurate).map(\.text) : nil
+        })
+    }
+    return cases
+  }
+
+  /// In `input.value`, only the base can refer to a parameter. A nearer binding wins.
+  private func refersToParameter(_ ref: DeclReferenceExprSyntax, in body: CodeBlockSyntax) -> Bool {
+    if ref.parent?.as(MemberAccessExprSyntax.self)?.declName.id == ref.id { return false }
+    let name = ref.baseName.text
+    var current = ref.parent
+    while let node = current, node.id != body.id {
+      if let closure = node.as(ClosureExprSyntax.self) {
+        switch closure.signature?.parameterClause {
+        case .simpleInput(let parameters):
+          if parameters.contains(where: { $0.name.text == name }) { return false }
+        case .parameterClause(let clause):
+          if clause.parameters.contains(where: { ($0.secondName ?? $0.firstName).text == name }) {
+            return false
+          }
+        case nil: break
+        }
+      }
+      if let statements = node.as(CodeBlockItemListSyntax.self) {
+        for item in statements.prefix(while: { $0.endPosition <= ref.position }) {
+          guard let decl = item.item.as(VariableDeclSyntax.self) else { continue }
+          for binding in decl.bindings {
+            if binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.text == name {
+              return false
+            }
+          }
+        }
+      }
+      current = node.parent
+    }
+    return true
   }
 
   let descriptor = RuleDescriptor(

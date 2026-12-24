@@ -108,6 +108,44 @@ struct TestlintRulesTests {
       result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == [7, 9, 13])
   }
 
+  @Test("Only referenced case columns count — catches shadowing and member access mistakes")
+  func usedCaseColumns() throws {
+    let text = """
+      import Testing
+      @Test(arguments: ["a"])
+      func propertyA(_ input: String) { #expect(!input.isEmpty) }
+      @Test(arguments: ["b"])
+      func propertyB(_ input: String) { #expect(!input.isEmpty) }
+      @Test(arguments: ["abc"])
+      func methodA(_ input: String) { #expect(input.hasPrefix("a")) }
+      @Test(arguments: ["axy"])
+      func methodB(_ input: String) { #expect(input.hasPrefix("a")) }
+      @Test(arguments: [1])
+      func localA(_ n: Int) { let n = 3; #expect(n > 0) }
+      @Test(arguments: [2])
+      func localB(_ n: Int) { let n = 3; #expect(n > 0) }
+      @Test(arguments: [1])
+      func closureA(_ n: Int) { #expect([3].allSatisfy { n in n > 0 }) }
+      @Test(arguments: [2])
+      func closureB(_ n: Int) { #expect([3].allSatisfy { n in n > 0 }) }
+      @Test(arguments: [(1, 3), (2, 4)])
+      func columnA(_ n: Int, _ tag: Int) { #expect(n < 8) }
+      @Test(arguments: [(2, 6), (1, 5)])
+      func columnB(_ n: Int, _ tag: Int) { #expect(n < 8) }
+      @Test(arguments: [(2, 6), (3, 5)])
+      func columnC(_ n: Int, _ tag: Int) { #expect(n < 8) }
+      @Test(arguments: [1])
+      func outerA(_ n: Int) { #expect([3].allSatisfy { value in value > n }) }
+      @Test(arguments: [2])
+      func outerB(_ n: Int) { #expect([3].allSatisfy { value in value > n }) }
+      """
+    let result = try RuleEngine(rules: RuleCatalog.testlint).run(
+      [SourceInput(path: "Tests/AppTests/Columns.swift", text: text)],
+      context: RuleContext(scopes: StaticModuleScopes()))
+    #expect(
+      result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == [13, 17, 21])
+  }
+
   @Test("duplicates are found across files — catches a copy in a sibling file")
   func duplicateAcrossFiles() throws {
     let body = "import Testing\n@Test(\"n — c\")\nfunc a() {\n  #expect(f() == 1)\n}\n"
