@@ -146,6 +146,42 @@ struct TestlintRulesTests {
       result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == [13, 17, 21])
   }
 
+  @Test("Inner bindings leave case tables unused — catches treating nested locals as test inputs")
+  func nestedBindings() throws {
+    let text = """
+      import Testing
+      @Test(arguments: [1])
+      func loopA(_ n: Int) { for n in [3] { #expect(n > 0) } }
+      @Test(arguments: [2])
+      func loopB(_ n: Int) { for n in [3] { #expect(n > 0) } }
+      @Test(arguments: [1])
+      func ifA(_ n: Int) { if let n = [3].first { #expect(n > 0) } }
+      @Test(arguments: [2])
+      func ifB(_ n: Int) { if let n = [3].first { #expect(n > 0) } }
+      @Test(arguments: [1])
+      func funcA(_ n: Int) { func check(_ n: Int) { #expect(n > 0) }; check(3) }
+      @Test(arguments: [2])
+      func funcB(_ n: Int) { func check(_ n: Int) { #expect(n > 0) }; check(3) }
+      @Test(arguments: [1])
+      func readsLoopA(_ n: Int) { for n in [n] { #expect(n > 0) } }
+      @Test(arguments: [2])
+      func readsLoopB(_ n: Int) { for n in [n] { #expect(n > 0) } }
+      @Test(arguments: [1])
+      func readsIfA(_ n: Int) { if let n = [n].first { #expect(n > 0) } }
+      @Test(arguments: [2])
+      func readsIfB(_ n: Int) { if let n = [n].first { #expect(n > 0) } }
+      @Test(arguments: [1])
+      func readsFuncA(_ n: Int) { func check(_ n: Int) { #expect(n > 0) }; check(n) }
+      @Test(arguments: [2])
+      func readsFuncB(_ n: Int) { func check(_ n: Int) { #expect(n > 0) }; check(n) }
+      """
+    let result = try RuleEngine(rules: RuleCatalog.testlint).run(
+      [SourceInput(path: "Tests/AppTests/Bindings.swift", text: text)],
+      context: RuleContext(scopes: StaticModuleScopes()))
+    #expect(
+      result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == [5, 9, 13])
+  }
+
   @Test("duplicates are found across files — catches a copy in a sibling file")
   func duplicateAcrossFiles() throws {
     let body = "import Testing\n@Test(\"n — c\")\nfunc a() {\n  #expect(f() == 1)\n}\n"

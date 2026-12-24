@@ -1,4 +1,5 @@
 import SwiftGateDomain
+import SwiftLexicalLookup
 import SwiftSyntax
 
 /// Useless-test detection (spec §7.4, static layer) plus the two pyramid-placement rules that need
@@ -435,65 +436,35 @@ struct DuplicateTestRule: Rule {
       let last = arguments.last, last.label?.text == "arguments",
       let table = last.expression.as(ArrayExprSyntax.self)
     else { return [] }
-    let names = test.decl.signature.parameterClause.parameters.map {
-      ($0.secondName ?? $0.firstName).text
-    }
+    let parameters = test.decl.signature.parameterClause.parameters
+    let names = Set(parameters.map { ($0.secondName ?? $0.firstName).text })
+    // Match the nearest declaration, excluding the member name in expressions like input.value.
     let used = Set(
-      body.descendants(of: DeclReferenceExprSyntax.self).compactMap { ref -> String? in
-        let name = ref.baseName.text
-        guard names.contains(name), refersToParameter(ref, in: body) else { return nil }
-        return name
+      body.descendants(of: DeclReferenceExprSyntax.self).compactMap { ref -> SyntaxIdentifier? in
+        guard names.contains(ref.baseName.text),
+          ref.parent?.as(MemberAccessExprSyntax.self)?.declName.id != ref.id,
+          let identifier = Identifier(ref.baseName)
+        else { return nil }
+        return ref.lookup(identifier).first?.names.first?.syntax.id
       })
-    guard !used.isEmpty else { return [] }
+    guard parameters.contains(where: { used.contains($0.id) }) else { return [] }
     var cases = Set<[[String]]>()
     for row in table.elements {
       let columns: [ExprSyntax]
-      if names.count == 1 {
+      if parameters.count == 1 {
         columns = [row.expression]
       } else {
         guard let tuple = row.expression.as(TupleExprSyntax.self),
-          tuple.elements.count == names.count
+          tuple.elements.count == parameters.count
         else { return [] }
         columns = tuple.elements.map(\.expression)
       }
       cases.insert(
-        zip(names, columns).compactMap { name, value in
-          used.contains(name) ? value.tokens(viewMode: .sourceAccurate).map(\.text) : nil
+        zip(parameters, columns).compactMap { parameter, value in
+          used.contains(parameter.id) ? value.tokens(viewMode: .sourceAccurate).map(\.text) : nil
         })
     }
     return cases
-  }
-
-  /// In `input.value`, only the base can refer to a parameter. A nearer binding wins.
-  private func refersToParameter(_ ref: DeclReferenceExprSyntax, in body: CodeBlockSyntax) -> Bool {
-    if ref.parent?.as(MemberAccessExprSyntax.self)?.declName.id == ref.id { return false }
-    let name = ref.baseName.text
-    var current = ref.parent
-    while let node = current, node.id != body.id {
-      if let closure = node.as(ClosureExprSyntax.self) {
-        switch closure.signature?.parameterClause {
-        case .simpleInput(let parameters):
-          if parameters.contains(where: { $0.name.text == name }) { return false }
-        case .parameterClause(let clause):
-          if clause.parameters.contains(where: { ($0.secondName ?? $0.firstName).text == name }) {
-            return false
-          }
-        case nil: break
-        }
-      }
-      if let statements = node.as(CodeBlockItemListSyntax.self) {
-        for item in statements.prefix(while: { $0.endPosition <= ref.position }) {
-          guard let decl = item.item.as(VariableDeclSyntax.self) else { continue }
-          for binding in decl.bindings {
-            if binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.text == name {
-              return false
-            }
-          }
-        }
-      }
-      current = node.parent
-    }
-    return true
   }
 
   let descriptor = RuleDescriptor(
