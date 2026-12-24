@@ -15,6 +15,21 @@ recomputed each recorded digest of a renamed file (a flow row's `digest`, a conf
 over the renamed bytes, the same way the gate computes it. Nothing else in those fixtures changed,
 and the commands below name the starter by its current name.
 
+## Architecture findings
+
+The inputs under `Fixtures/arch` are synthetic package trees. Capture only the findings so
+run IDs and timing stay out of the comparisons. The first 2 bad trees exit 1 and the
+advisories exit 0. These captures used Swift 6.3 on Linux with SwiftSyntax 602.0.0 and a
+portable build of the arch command. For the full tool, set `SWIFTGATE=$PWD/plugin/bin/swiftgate`.
+
+```sh
+cd plugin/gate
+for id in arch.view-dependency arch.view-store arch.view-navigation arch.child-view-action; do
+  (cd "Fixtures/arch/$id/bad" && "$SWIFTGATE" arch --json) |
+    jq -e --arg id "$id" '.findings | select(length == 1 and .[0].rule == $id)' > "Tests/Fixtures/Arch/$id.json"
+done
+```
+
 ## SwiftPM
 
 Toolchain: Apple Swift 6.2 (swiftlang-6.2.3.3.20), macOS 26.

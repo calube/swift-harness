@@ -5,6 +5,8 @@ import SwiftSyntax
 enum ArchSourceRules {
   static let all: [any Rule] = [
     UIFrameworkInCoreRule(), UndeclaredKindRule(), ClientTestValueRule(), UIHostCompiledRule(),
+    ViewBoundaryRules.dependency, ViewBoundaryRules.store, ViewNavigationRule(),
+    ChildViewActionRule(),
   ]
 }
 

@@ -104,6 +104,61 @@ const arch = [
   ['observation-in-core', 'near-miss', [], prepend(CORE, 'import Observation\n'), 'A2: Observation is not a UI framework'],
   ['swiftui-in-comment-core', 'near-miss', [], prepend(CORE, '// No import SwiftUI here: Core stays host-testable.\n'), 'A2'],
 
+  [
+    'parent-matches-view', 'positive', ['arch.child-view-action'],
+    { 'App/Parent.swift': `import ComposableArchitecture
+
+@Reducer struct Parent {
+  enum Action { case child(ActionOf<Child>) }
+  var body: some ReducerOf<Self> {
+    Reduce { _, action in
+      switch action {
+      case .child(.view(.saveTapped)): return .none
+      default: return .none
+      }
+    }
+  }
+}
+` }, 'A3',
+  ],
+  [
+    'view-state-sheet', 'positive', ['arch.view-navigation'],
+    { 'App/Panel.swift': `import SwiftUI
+
+struct Panel: View {
+  @State var showing = false
+  var body: some View {
+    Text("Feed").sheet(isPresented: $showing) { Text("Detail") }
+  }
+}
+` }, 'A4',
+  ],
+  [
+    'view-dependency', 'positive', ['arch.view-dependency'],
+    { 'App/Panel.swift': `import Dependencies
+import SwiftUI
+
+struct Panel: View {
+  @Dependency(\\.date) var date
+  var body: some View { Text(date.now, style: .time) }
+}
+` }, 'A5',
+  ],
+  [
+    'view-store', 'positive', ['arch.view-store'],
+    { 'App/Panel.swift': `import ComposableArchitecture
+import CounterCore
+import CounterUI
+import SwiftUI
+
+struct Panel: View {
+  var body: some View {
+    CounterView(store: Store(initialState: CounterFeature.State()) { CounterFeature() })
+  }
+}
+` }, 'A5',
+  ],
+
   // D2, D3: Core never depends on a Live module or a vendor SDK; Live never depends on a feature.
   ['live-dependency-core', 'positive', ['arch.live-dependency'], addCoreDep('.product(name: "APIClientLive", package: "APIClient")'), 'D2, D3'],
   ['log-live-dependency-core', 'positive', ['arch.live-dependency'], addCoreDep('.product(name: "LogClientLive", package: "LogClient")'), 'D2, D3'],
@@ -122,7 +177,7 @@ const arch = [
   [
     'vendor-dependency-core', 'positive', ['arch.vendor-dependency'],
     {
-      [COUNTER_PKG]: replaceOnce(addCoreDep('.product(name: "DatadogRUM", package: "dd-sdk-ios")')[COUNTER_PKG], '  dependencies: [\n    .package(path: "../APIClient"),\n', '  dependencies: [\n    .package(url: "https://github.com/DataDog/dd-sdk-ios", exact: "2.22.0"),\n    .package(path: "../APIClient"),\n', COUNTER_PKG),
+      [COUNTER_PKG]: replaceOnce(addCoreDep('.product(name: "DatadogRUM", package: "dd-sdk-ios")')[COUNTER_PKG], '    .package(path: "../APIClient"),\n', '    .package(url: "https://github.com/DataDog/dd-sdk-ios", exact: "2.22.0"),\n    .package(path: "../APIClient"),\n', COUNTER_PKG),
       [CONFIG]: replaceOnce(base(CONFIG), 'vendor_modules = []', 'vendor_modules = ["DatadogRUM"]', CONFIG),
     },
     'D3',
@@ -198,27 +253,33 @@ const arch = [
   ['main-actor-default-core', 'positive', ['arch.core-main-actor-isolation'], replace(COUNTER_PKG, `        .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
       ]
     ),
-    // iOS-only`, `        .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+    .target(
+      name: "CounterUI",`, `        .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
       ],
       swiftSettings: [.defaultIsolation(MainActor.self)]
     ),
-    // iOS-only`), 'C5'],
+    .target(
+      name: "CounterUI",`), 'C5'],
   ['main-actor-unsafe-flag-core', 'evasion', ['arch.core-main-actor-isolation'], replace(COUNTER_PKG, `        .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
       ]
     ),
-    // iOS-only`, `        .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+    .target(
+      name: "CounterUI",`, `        .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
       ],
       swiftSettings: [.unsafeFlags(["-default-isolation", "MainActor"])]
     ),
-    // iOS-only`), 'C5'],
+    .target(
+      name: "CounterUI",`), 'C5'],
   ['main-actor-default-ui', 'near-miss', [], replace(COUNTER_PKG, `      name: "CounterUI",
       dependencies: [
         "CounterCore",
+        .product(name: "AccessibilityIDs", package: "AccessibilityIDs"),
         .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
       ]
     ),`, `      name: "CounterUI",
       dependencies: [
         "CounterCore",
+        .product(name: "AccessibilityIDs", package: "AccessibilityIDs"),
         .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
       ],
       swiftSettings: [.defaultIsolation(MainActor.self)]

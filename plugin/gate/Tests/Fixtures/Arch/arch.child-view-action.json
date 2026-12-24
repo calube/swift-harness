@@ -1,0 +1,10 @@
+[
+  {
+    "failureScenario": null,
+    "file": "Packages/Feed/Sources/FeedCore/Parent.swift",
+    "line": 9,
+    "message": "Match a child's delegate action so its view events can change independently.",
+    "rule": "arch.child-view-action",
+    "severity": "minor"
+  }
+]
