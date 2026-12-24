@@ -28,6 +28,10 @@ public protocol Xcodebuild: Sendable {
   /// Runs the request and writes its combined output to `logPath`.
   func test(_ request: XcodebuildTestRequest, logPath: String) async throws(XcodebuildError)
     -> XcodebuildTestRun
+  /// Compiles what ``test(_:logPath:)`` will run, into the same DerivedData, and writes its combined
+  /// output to `logPath`. The device doesn't need to be booted.
+  func buildForTesting(_ request: XcodebuildTestRequest, logPath: String)
+    async throws(XcodebuildError) -> ExitStatus
   /// Runs `xcodebuild build` and writes its combined output to `logPath`.
   func build(_ request: AppBuild.Request, logPath: String) async throws(XcodebuildError)
     -> ExitStatus
@@ -61,38 +65,54 @@ public struct LiveXcodebuild: Xcodebuild {
   public func test(_ request: XcodebuildTestRequest, logPath: String)
     async throws(XcodebuildError) -> XcodebuildTestRun
   {
-    let output: ProcessOutput
-    do {
-      output = try await runner.run(
-        ProcessInvocation(
-          executable: "/usr/bin/xcrun", arguments: arguments(request.arguments),
-          environmentOverlay: request.environment.mapValues { Optional($0) },
-          workingDirectory: request.workingDirectory, timeout: testTimeout))
-    } catch {
-      throw .runner(error)
-    }
-    let log = output.stdout.text + "\n--- stderr ---\n" + output.stderr.text
-    // The log is a diagnostic; failing to write it must not change the verdict.
-    try? Data(log.utf8).write(to: URL(filePath: logPath))
-    return XcodebuildTestRun(status: output.status)
+    XcodebuildTestRun(status: try await run(request, request.arguments, logPath: logPath))
+  }
+
+  public func buildForTesting(_ request: XcodebuildTestRequest, logPath: String)
+    async throws(XcodebuildError) -> ExitStatus
+  {
+    try await run(request, request.buildArguments, logPath: logPath)
+  }
+
+  private func run(_ request: XcodebuildTestRequest, _ arguments: [String], logPath: String)
+    async throws(XcodebuildError) -> ExitStatus
+  {
+    try await run(
+      ProcessInvocation(
+        executable: "/usr/bin/xcrun", arguments: self.arguments(arguments),
+        environmentOverlay: request.environment.mapValues { Optional($0) },
+        workingDirectory: request.workingDirectory, timeout: testTimeout), logPath: logPath)
   }
 
   public func build(_ request: AppBuild.Request, logPath: String)
     async throws(XcodebuildError) -> ExitStatus
   {
+    try await run(
+      ProcessInvocation(
+        executable: "/usr/bin/xcrun", arguments: arguments(request.arguments),
+        timeout: testTimeout), logPath: logPath)
+  }
+
+  private func run(_ invocation: ProcessInvocation, logPath: String)
+    async throws(XcodebuildError) -> ExitStatus
+  {
     let output: ProcessOutput
     do {
-      output = try await runner.run(
-        ProcessInvocation(
-          executable: "/usr/bin/xcrun", arguments: arguments(request.arguments),
-          timeout: testTimeout))
+      output = try await runner.run(invocation)
     } catch {
+      if case .timedOut(_, _, let stdout, let stderr) = error {
+        writeLog(stdout: stdout, stderr: stderr, to: logPath)
+      }
       throw .runner(error)
     }
-    let log = output.stdout.text + "\n--- stderr ---\n" + output.stderr.text
-    // The log is a diagnostic; failing to write it must not change the verdict.
-    try? Data(log.utf8).write(to: URL(filePath: logPath))
+    writeLog(stdout: output.stdout, stderr: output.stderr, to: logPath)
     return output.status
+  }
+
+  /// The log is a diagnostic; failing to write it must not change the verdict.
+  private func writeLog(stdout: CapturedStream, stderr: CapturedStream, to logPath: String) {
+    let log = stdout.text + "\n--- stderr ---\n" + stderr.text
+    try? Data(log.utf8).write(to: URL(filePath: logPath))
   }
 
   public func version() async throws(XcodebuildError) -> String {

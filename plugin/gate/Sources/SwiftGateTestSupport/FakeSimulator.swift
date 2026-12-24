@@ -24,6 +24,20 @@ public struct FakeDevices: SimulatorDeviceProvider {
   }
 }
 
+extension FakeProcessRunner {
+  /// Capture the real package request arguments without booting a simulator or running Xcode.
+  public static func packageTestArguments(for job: SimulatorJob) async throws -> [[String]] {
+    let root = try TestTemporaryDirectory.make("package-job")
+    defer { TestTemporaryDirectory.remove(root) }
+    let runner = FakeProcessRunner { _ in ProcessOutput(status: .exited(0)) }
+    let simulator = SimulatorTestRunner(
+      devices: FakeDevices(), xcodebuild: LiveXcodebuild(runner: runner, buildJobs: nil),
+      reader: FakeXcresultReader(scenario: "pass"), root: root)
+    _ = await simulator.run([job], tier: .t2, outputDirectory: root, recording: .never)
+    return runner.invocations.map(\.arguments)
+  }
+}
+
 /// Records every `xcodebuild test` and `build` request and answers with fixed exit statuses.
 public final class FakeXcodebuild: Xcodebuild {
   private let status: ExitStatus
@@ -50,6 +64,10 @@ public final class FakeXcodebuild: Xcodebuild {
     recordedBuilds.withLock { $0.append(request) }
     return buildStatus
   }
+
+  public func buildForTesting(_ request: XcodebuildTestRequest, logPath: String)
+    async throws(XcodebuildError) -> ExitStatus
+  { buildStatus }
 
   public func test(_ request: XcodebuildTestRequest, logPath: String)
     async throws(XcodebuildError) -> XcodebuildTestRun

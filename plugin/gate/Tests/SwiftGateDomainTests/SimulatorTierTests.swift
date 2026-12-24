@@ -31,6 +31,23 @@ struct XcodebuildTestRequestTests {
   }
 
   @Test(
+    "a package builds only the selected simulator tests and leaves the bundle to the test action — catches a prebuild dropping its target filter or taking the result path"
+  )
+  func packageBuildArguments() async throws {
+    let graph = try SampleGraph.graph()
+    let jobs = SimulatorJob.packageJobs(plan: TierPlan(allOf: graph, tier: .t2), graph: graph)
+    let job = try #require(jobs.first)
+    let commands = try await FakeProcessRunner.packageTestArguments(for: job)
+    let build = try #require(commands.first)
+
+    #expect(Array(build.prefix(2)) == ["xcodebuild", "build-for-testing"])
+    #expect(build.contains("-only-testing:CounterUISnapshotTests"))
+    #expect(build.contains("-onlyUsePackageVersionsFromResolvedFile"))
+    #expect(!build.contains("-resultBundlePath"))
+    #expect(commands.last?.contains("-resultBundlePath") == true)
+  }
+
+  @Test(
     "gate runs set snapshot recording to never for the runner and the build — catches a missing reference silently recorded and passing"
   )
   func neverRecords() {
