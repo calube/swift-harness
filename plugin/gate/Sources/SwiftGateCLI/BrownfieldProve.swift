@@ -117,8 +117,10 @@ enum BrownfieldProve {
     -> GateDerivedData
   {
     GateStepCollector.derivedData(
-      buildDirectories: areas.flatMap { ScratchTreeBuild.buildDirectories(area: $0, layout: layout) }
-        .map { URL(filePath: $0, directoryHint: .isDirectory) })
+      buildDirectories: areas.flatMap {
+        ScratchTreeBuild.buildDirectories(area: $0, layout: layout)
+      }
+      .map { URL(filePath: $0, directoryHint: .isDirectory) })
   }
 
   /// - Parameters:

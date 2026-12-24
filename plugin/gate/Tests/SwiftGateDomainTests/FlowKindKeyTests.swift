@@ -87,7 +87,8 @@ struct FlowKindKeyTests {
       let rules = try Self.check(json: json).map(\.ruleID)
       #expect(rules.contains(FlowRules.kindKeyRuleID), "\(json): \(rules)")
     }
-    let clean = #"[{"command":"is","input":{"predicate":"text","selector":"id=\"watchlist.row.bitcoin.name\"","value":"Bitcoin"}}]"#
+    let clean =
+      #"[{"command":"is","input":{"predicate":"text","selector":"id=\"watchlist.row.bitcoin.name\"","value":"Bitcoin"}}]"#
     #expect(try Self.check(json: clean).isEmpty)
   }
   @Test(
@@ -111,7 +112,8 @@ struct FlowKindKeyTests {
       #expect(message.contains("`preset`"), "\(message)")
       #expect(message.contains("left, right, left-edge, right-edge"), "\(message)")
     }
-    let corrected = try #require(try Self.check("\(folder)/direction-key.steps.json").first?.message)
+    let corrected = try #require(
+      try Self.check("\(folder)/direction-key.steps.json").first?.message)
     #expect(corrected.contains(#"{"kind":"swipe","preset":"right"}"#), "\(corrected)")
     let unknown = try Self.check("\(folder)/preset-up.steps.json")
     #expect(unknown.map(\.ruleID) == [FlowRules.schemaRuleID], "\(unknown)")

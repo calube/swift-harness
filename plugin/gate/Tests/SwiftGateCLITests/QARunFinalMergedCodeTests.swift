@@ -100,7 +100,8 @@ struct QARunFinalMergedCodeTests {
 
     let report = await repo.run(QARunRun.Options(final: true))
 
-    #expect(report.rows.map(\.result) == Array(repeating: .abandoned, count: 5), "\(report.message)")
+    #expect(
+      report.rows.map(\.result) == Array(repeating: .abandoned, count: 5), "\(report.message)")
     #expect(report.rows.allSatisfy { $0.reusedFrom == nil })
   }
 

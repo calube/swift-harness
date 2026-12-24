@@ -40,7 +40,8 @@ struct SimCoverTests {
     #expect(field.role == .searchField)
     #expect(field.label == "Search contacts")
 
-    let empty = try Self.trialTree("activity-empty").cover(of: Self.selector("id=\"activity.empty\""))
+    let empty = try Self.trialTree("activity-empty").cover(
+      of: Self.selector("id=\"activity.empty\""))
     guard case .bar(let bar)? = empty else {
       Issue.record("activity.empty read as in view: \(String(describing: empty))")
       return

@@ -224,8 +224,9 @@ public struct RunReportFolder: Sendable {
   }
 
   private func staged(_ target: URL) -> URL {
-    target.deletingLastPathComponent().appending(
-      path: ".\(target.lastPathComponent).\(UUID().uuidString).tmp")
+    let token = UUID().uuidString  // swiftgate:allow det.uuid-init — separate writers before rename
+    return target.deletingLastPathComponent().appending(
+      path: ".\(target.lastPathComponent).\(token).tmp")
   }
 
   private func place(_ staging: URL, at target: URL) throws(Failure) {

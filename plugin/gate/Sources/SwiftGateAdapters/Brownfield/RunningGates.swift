@@ -170,11 +170,19 @@ public struct LiveGateProcesses: GateProcesses {
     kill(pid, SIGTERM)
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: Self.grace)
-    while clock.now < deadline {
-      guard startTime(of: pid) == start else { return }
-      try? await Task.sleep(for: .milliseconds(200))
-    }
-    if startTime(of: pid) == start { kill(pid, SIGKILL) }
+    // Finish the grace period even when the caller is cancelled. A cancelled sleep would
+    // otherwise poll the process table continuously until the deadline.
+    await Task {
+      while clock.now < deadline {
+        guard self.startTime(of: pid) == start else { return }
+        do {
+          try await clock.sleep(for: .milliseconds(200))
+        } catch {
+          return
+        }
+      }
+      if self.startTime(of: pid) == start { kill(pid, SIGKILL) }
+    }.value
   }
 }
 

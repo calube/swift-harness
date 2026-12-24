@@ -78,9 +78,13 @@ struct QARunBeforeMergeTests {
     try await repo.git("commit", "-q", "-m", "Merge: more")
     let moved = await repo.run(QARunRun.Options(after: Self.screens, beforeMerge: true), suffix: 3)
     try repo.plan(
-      [validationRow("req-search", .acceptance, Self.check + " ", after: ["send-flow", Self.screens])],
+      [
+        validationRow(
+          "req-search", .acceptance, Self.check + " ", after: ["send-flow", Self.screens])
+      ],
       tasks: ["send-flow": .done, Self.screens: .inProgress])
-    let changed = await repo.run(QARunRun.Options(after: Self.screens, beforeMerge: true), suffix: 4)
+    let changed = await repo.run(
+      QARunRun.Options(after: Self.screens, beforeMerge: true), suffix: 4)
 
     #expect(first.rows.map(\.result) == [.pass], "\(first.rows.map(\.message))")
     #expect(first.rows.map(\.reusedFrom) == [nil])

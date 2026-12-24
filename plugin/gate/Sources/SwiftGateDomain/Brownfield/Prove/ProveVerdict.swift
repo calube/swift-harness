@@ -69,7 +69,8 @@ public enum ProveVerdict {
   }
 
   /// The output tail ``reading(_:executed:)`` gives a run that found none of its tests.
-  public static let ranNoneTail = "the run found none of the selected tests with the source reverted"
+  public static let ranNoneTail =
+    "the run found none of the selected tests with the source reverted"
 
   /// Judges each id by the outcome of the run that selected it. A time-out is never rerun: the
   /// ids of a run that hung each hang at the base.

@@ -106,7 +106,7 @@ struct BuildRecordGateCommand: AsyncParsableCommand {
     abstract: "Record a merge gate or the final gate that ran on main in the build run's log.",
     discussion:
       "Reads the gate run's tier and verdict from the run history of this checkout or another "
-        + "checkout of the clone, and appends them "
+      + "checkout of the clone, and appends them "
       + "to the plan's newest build run, where the ledger page reads them. Exits 0, 1 when "
       + "--session doesn't hold the plan's lock, and 2 when the run isn't a recorded `check` run "
       + "or the build run can't be read.")

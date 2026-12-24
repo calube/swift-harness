@@ -447,9 +447,13 @@ struct TestOnlyCheckTests {
     ]
     let runner = FakeAreaCommandRunner { request in
       if let junit = request.junitPath {
-        try? reports[0].write(to: URL(filePath: junit))
-        try? reports[1].write(
-          to: URL(filePath: JUnitReports.companionPaths(of: junit)[0]))
+        do {
+          try reports[0].write(to: URL(filePath: junit))
+          try reports[1].write(to: URL(filePath: JUnitReports.companionPaths(of: junit)[0]))
+        } catch {
+          Issue.record(error)
+          return .failed(exit: 1, tail: error.localizedDescription, junit: nil)
+        }
       }
       return .passed
     }

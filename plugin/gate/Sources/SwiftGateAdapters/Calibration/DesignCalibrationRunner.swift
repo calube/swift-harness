@@ -371,7 +371,8 @@ public struct DesignCalibrationReplies: Sendable, Equatable {
     return Observations(observations: observations, unreadable: unreadable)
   }
 
-  func stored(agent: String, seed: String, attempt: Int = 1) throws(CalibrationCaseError) -> Stored {
+  func stored(agent: String, seed: String, attempt: Int = 1) throws(CalibrationCaseError) -> Stored
+  {
     let replyPath = replyPath(agent: agent, seed: seed, attempt: attempt)
     guard let data = try? Data(contentsOf: file(agent: agent, seed: seed, attempt: attempt, "txt"))
     else {

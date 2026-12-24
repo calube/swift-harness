@@ -286,9 +286,13 @@ struct ScratchWorktreesTests {
     let adapter = keeping(scratch)
 
     let first = try await adapter.withScratchTree(proveRequest(scratch)) { root in
-      try? FileManager.default.setAttributes(
-        [.modificationDate: Self.past],
-        ofItemAtPath: root.appending(path: "app/Sources/Lib/Stable.swift").path)
+      do {
+        try FileManager.default.setAttributes(
+          [.modificationDate: Self.past],
+          ofItemAtPath: root.appending(path: "app/Sources/Lib/Stable.swift").path)
+      } catch {
+        Issue.record(error)
+      }
       return root
     }
     let (second, contents, stamp) = try await adapter.withScratchTree(proveRequest(scratch)) {
@@ -333,8 +337,14 @@ struct ScratchWorktreesTests {
 
     let (outer, inner, contents) = try await adapter.withScratchTree(proveRequest(scratch)) {
       outer in
-      let inner = try? await adapter.withScratchTree(proveRequest(scratch)) { inner in
-        (inner, Self.provePaths.map { read(inner, $0) })
+      let inner: (URL, [String?])?
+      do {
+        inner = try await adapter.withScratchTree(proveRequest(scratch)) { inner in
+          (inner, Self.provePaths.map { read(inner, $0) })
+        }
+      } catch {
+        Issue.record(error)
+        inner = nil
       }
       return (outer, inner?.0, inner?.1)
     }

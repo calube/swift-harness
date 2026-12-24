@@ -5,7 +5,10 @@ xcode = "26.2"
 app_scheme = "swiftgate"
 packages = ["plugin/gate"]
 exclude = [
-  "plugin/gate/Fixtures", "plugin/gate/Tests/Fixtures/Discover", "examples", "evals/corpora", "evals/apps",
+  # These captures include source from other projects and failing test examples.
+  "plugin/gate/Fixtures", "plugin/gate/Tests/Fixtures/Discover",
+  "plugin/gate/Tests/Fixtures/BrownfieldTrial", "plugin/gate/Tests/Fixtures/SwiftTest",
+  "examples", "evals/corpora", "evals/apps",
   "plugin/templates",
 ]
 

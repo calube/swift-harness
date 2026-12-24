@@ -6,14 +6,20 @@ import Testing
 @Suite("the build loop's agents launch in the background")
 struct BuildAgentLaunchGuardTests {
   struct Launch: Decodable {
-    let subagent_type: String
-    let run_in_background: Bool?
+    let subagentType: String
+    let runInBackground: Bool?
+
+    enum CodingKeys: String, CodingKey {
+      case subagentType = "subagent_type"
+      case runInBackground = "run_in_background"
+    }
   }
 
   /// The 2 merge fixers a brownfield trial's orchestrator launched, in order.
   static func trialLaunches() throws -> [Launch] {
     try JSONDecoder().decode(
-      [Launch].self, from: Data(try Fixture.text("Hooks/trial-orchestrator-agent-launches.json").utf8))
+      [Launch].self,
+      from: Data(try Fixture.text("Hooks/trial-orchestrator-agent-launches.json").utf8))
   }
 
   @Test(
@@ -21,10 +27,10 @@ struct BuildAgentLaunchGuardTests {
   )
   func trialFixersAreJudged() throws {
     let launches = try Self.trialLaunches()
-    #expect(launches.map(\.run_in_background) == [false, true])
+    #expect(launches.map(\.runInBackground) == [false, true])
     let verdicts = launches.map {
       BuildAgentLaunchGuard.evaluate(
-        subagentType: $0.subagent_type, runInBackground: $0.run_in_background)
+        subagentType: $0.subagentType, runInBackground: $0.runInBackground)
     }
     #expect(verdicts[0]?.ruleID == BuildAgentLaunchGuard.ruleID)
     #expect(verdicts[0]?.reason.contains("run_in_background: true") == true)

@@ -210,7 +210,8 @@ public struct SpanStoreIndex: Sendable {
     try? Data(root.standardizedFileURL.path.utf8).write(
       to: directory.appending(path: spanID), options: .atomic)
     let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-    let oldest = Date(timeIntervalSinceNow: -Self.retainedSeconds)
+    let now = Date()  // swiftgate:allow det.date-init — compare with filesystem modification times
+    let oldest = now.addingTimeInterval(-Self.retainedSeconds)
     for name in names where name != spanID {
       let file = directory.appending(path: name)
       let modified =

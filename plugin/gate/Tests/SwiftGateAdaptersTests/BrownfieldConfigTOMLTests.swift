@@ -26,7 +26,17 @@ struct BrownfieldConfigTOMLTests {
       contentsOf: directory.appending(path: "ls-files.txt"), encoding: .utf8)
     let tree = TrackedTreeSnapshot(
       paths: listing.split(separator: "\n").map(String.init),
-      read: { try? Data(contentsOf: directory.appending(path: "tree/\($0)")) })
+      read: { path in
+        // Only the files used by discovery are present in this sparse capture.
+        let file = directory.appending(path: "tree/\(path)")
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        do {
+          return try Data(contentsOf: file)
+        } catch {
+          Issue.record(error)
+          return nil
+        }
+      })
     let config = Discover.config(
       from: Discover.propose(tree: tree, head: "abc", dirty: []), keeping: nil)
     let packages = config.areas.compactMap(\.xcode).flatMap(\.packages)

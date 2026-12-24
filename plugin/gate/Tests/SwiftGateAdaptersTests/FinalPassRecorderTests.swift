@@ -208,11 +208,11 @@ struct FinalPassRecorderTests {
       await first.record(on: Self.target, directory: directory, relativeDirectory: "qa/a") {
         recordTo in
         entered.continuation.yield()
-        for await _ in release.stream { break }
+        #expect(await release.stream.receivedBeforeTimeout())
         return batch(recordTo)
       }
     }
-    for await _ in entered.stream { break }
+    #expect(await entered.stream.receivedBeforeTimeout())
 
     let second = await run.recorder(device, lockWait: .milliseconds(300)).record(
       on: Self.target, directory: directory, relativeDirectory: "qa/b"

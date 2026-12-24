@@ -22,11 +22,14 @@ struct FixerGateCapHookTests {
   /// Records `count` GREEN `check <tier>` runs in `worktree`'s history, as `check` would.
   static func recordRuns(_ count: Int, tier: CheckTier, in worktree: URL) throws {
     for index in 0..<count {
-      let runID = RunID.make(startedAt: Date(timeIntervalSince1970: 1_790_000_000), suffix: 1)
+      let runID =
+        RunID.make(startedAt: Date(timeIntervalSince1970: 1_790_000_000), suffix: 1)
         + "\(index)"
       let report = try RunReport(
         runID: runID, durationMilliseconds: 90_000,
-        tiers: [TierResult(tier: .t1, verdict: .red, durationMilliseconds: 90_000, testCounts: nil)],
+        tiers: [
+          TierResult(tier: .t1, verdict: .red, durationMilliseconds: 90_000, testCounts: nil)
+        ],
         findings: [])
       try RunStore(worktreeRoot: worktree).record(
         report, finishedAt: Date(), command: "check \(tier.rawValue)", dirty: false)

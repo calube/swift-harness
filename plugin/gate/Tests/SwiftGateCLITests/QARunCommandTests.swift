@@ -318,7 +318,8 @@ struct QARunCommandTests {
     let report = await repo.run(QARunRun.Options(), events: events, checks: checks)
 
     #expect(report.rows.map(\.result) == [.pass, .red, .pass])
-    #expect(seen.withLock { $0 } == [[], [1], [1, 2]], "rows whose events were out as each started")
+    #expect(
+      seen.withLock { $0 } == [[], [1], [1, 2]], "rows whose events were out as each started")
     let written = events.events.compactMap { event -> Int? in
       guard case .qaCheck(let check) = event.payload else { return nil }
       return check.row

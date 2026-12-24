@@ -460,7 +460,9 @@ public struct BatchFlowPlan: Sendable, Equatable {
     for index in 1..<failedAt {
       let ms = byIndex[index]?.durationMs ?? 0
       before += ms
-      if let step = origin(of: index), self.steps.first(where: { $0.number == step })?.command == "open" {
+      if let step = origin(of: index),
+        self.steps.first(where: { $0.number == step })?.command == "open"
+      {
         opens += ms
       } else if origin(of: index) == nil {
         captures += ms

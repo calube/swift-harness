@@ -54,9 +54,11 @@ struct FlowNoRepairTests {
     let gap = try #require(
       FlowNoRepair.parse(
         "notes first\nno repair: req-save: contract gap: slow-save: no scenario holds a save"))
-    #expect(gap == FlowNoRepair(
-      requirement: "req-save", cause: .contractGap(name: "slow-save"),
-      why: "no scenario holds a save"))
+    #expect(
+      gap
+        == FlowNoRepair(
+          requirement: "req-save", cause: .contractGap(name: "slow-save"),
+          why: "no scenario holds a save"))
     let app = try #require(
       FlowNoRepair.parse("no repair: req-save: the flow taps Save and the app never saves"))
     #expect(app.cause == .appAtFault)
@@ -317,7 +319,8 @@ enum NoRepairLate1 {
   }
 
   static func noRepair() throws -> FlowNoRepair {
-    try #require(FlowNoRepair.parse(try Fixture.text("BuildReturn/no-repair-late/repair-reply.txt")))
+    try #require(
+      FlowNoRepair.parse(try Fixture.text("BuildReturn/no-repair-late/repair-reply.txt")))
   }
 
   static func gate() throws -> (runID: String, run: GateRunEvent) {

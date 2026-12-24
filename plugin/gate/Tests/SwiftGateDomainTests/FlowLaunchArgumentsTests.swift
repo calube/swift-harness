@@ -19,7 +19,8 @@ struct FlowLaunchArgumentsTests {
         try Self.steps("BrownfieldTrial/price-tracker-6-refresh-row/flow.json"))
         == ["-harness-scenario", "success"])
     #expect(
-      FlowSteps.launchArguments(try Self.steps("BrownfieldTrial/send-money-7-send-success.flow.json"))
+      FlowSteps.launchArguments(
+        try Self.steps("BrownfieldTrial/send-money-7-send-success.flow.json"))
         == ["-harness-scenario", "success"])
   }
 

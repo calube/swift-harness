@@ -137,7 +137,6 @@ enum PreToolUseHook {
     return HookOutput.allow(reason, context: joined(context, reads.note))
   }
 
-
   /// A write landing in the user's checkout, outside its `.git`, from a session that holds a
   /// plan's lock in a brownfield clone, where that session is a run. A path counts only when
   /// every place it can land is there, so a link into the git dir stays plan state's to judge.

@@ -13,10 +13,12 @@ final class VirtualHoldClock: Sendable {
   var clock: SimHoldClock {
     SimHoldClock(
       now: { self.elapsed.withLock { $0 } },
-      sleep: { duration in
-        self.elapsed.withLock { $0 += duration }
-        await Task.yield()
-      })
+      sleep: { duration in await self.advance(duration) })
+  }
+
+  func advance(_ duration: Duration) async {
+    elapsed.withLock { $0 += duration }
+    await Task.yield()
   }
 
   var now: Duration { elapsed.withLock { $0 } }
@@ -35,8 +37,6 @@ final class LogLines: Sendable {
     for reader in readers { reader.yield(line) }
   }
 
-  /// Waits, on no clock, until a line containing `text` is logged: `true` once it is, `false`
-  /// only when the waiting task is cancelled, as the test's time limit does.
   func waitFor(_ text: String) async -> Bool {
     let (stream, continuation) = AsyncStream<String>.makeStream()
     let earlier = state.withLock { state in
@@ -44,13 +44,10 @@ final class LogLines: Sendable {
       return state.lines
     }
     if earlier.contains(where: { $0.contains(text) }) { return true }
-    for await line in stream where line.contains(text) { return true }
-    return false
+    return await stream.receivedBeforeTimeout { $0.contains(text) }
   }
 }
 
-/// Every wait here is on a signal or on virtual time, so this limit only turns a broken hold that
-/// never ends into a failure instead of a hang.
 @Suite("SimHolder", .timeLimit(.minutes(5)))
 struct SimHolderTests {
   static let base = SimulatorDevice(

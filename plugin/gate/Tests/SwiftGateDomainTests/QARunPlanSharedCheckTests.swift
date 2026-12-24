@@ -14,7 +14,8 @@ struct QARunPlanSharedCheckTests {
     QARunPlanTests.row("req-board", .acceptance, shared, after: ["screen"]),
     QARunPlanTests.row("req-status", .acceptance, shared, after: ["screen"]),
     QARunPlanTests.row("req-reset", .acceptance, shared, after: ["screen"]),
-    QARunPlanTests.row("req-rules", .acceptance, "swift test --filter RulesTests", after: ["engine"]),
+    QARunPlanTests.row(
+      "req-rules", .acceptance, "swift test --filter RulesTests", after: ["engine"]),
   ])
 
   @Test(

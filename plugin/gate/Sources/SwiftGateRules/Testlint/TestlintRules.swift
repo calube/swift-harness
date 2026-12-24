@@ -1,4 +1,5 @@
 import SwiftGateDomain
+import SwiftLexicalLookup
 import SwiftSyntax
 
 /// Useless-test detection (spec §7.4, static layer) plus the two pyramid-placement rules that need
@@ -424,19 +425,67 @@ struct SleepRule: FileRule {
 }
 
 struct DuplicateTestRule: Rule {
+  private struct Key: Hashable {
+    let body: [String]
+    let cases: Set<[[String]]>
+  }
+
+  /// A literal table distinguishes identical assertions only by the columns they read.
+  private func cases(of test: TestFunction, in body: CodeBlockSyntax) -> Set<[[String]]> {
+    guard case .argumentList(let arguments) = test.testAttribute?.arguments,
+      let last = arguments.last, last.label?.text == "arguments",
+      let table = last.expression.as(ArrayExprSyntax.self)
+    else { return [] }
+    let parameters = test.decl.signature.parameterClause.parameters
+    let names = Set(parameters.map { ($0.secondName ?? $0.firstName).text })
+    let references = body.descendants(of: DeclReferenceExprSyntax.self).compactMap { ref in
+      ref.parent?.as(MemberAccessExprSyntax.self)?.declName.id == ref.id ? nil : ref.baseName
+    }
+    // A shorthand binding reads the nearest outer declaration before introducing its own name.
+    let shorthand = body.descendants(of: OptionalBindingConditionSyntax.self).compactMap {
+      binding in
+      binding.initializer == nil
+        ? binding.pattern.as(IdentifierPatternSyntax.self)?.identifier : nil
+    }
+    let used = Set(
+      (references + shorthand).compactMap { token -> SyntaxIdentifier? in
+        guard names.contains(token.text), let identifier = Identifier(token) else { return nil }
+        return token.lookup(identifier).first?.names.first?.syntax.id
+      })
+    guard parameters.contains(where: { used.contains($0.id) }) else { return [] }
+    var cases = Set<[[String]]>()
+    for row in table.elements {
+      let columns: [ExprSyntax]
+      if parameters.count == 1 {
+        columns = [row.expression]
+      } else {
+        guard let tuple = row.expression.as(TupleExprSyntax.self),
+          tuple.elements.count == parameters.count
+        else { return [] }
+        columns = tuple.elements.map(\.expression)
+      }
+      cases.insert(
+        zip(parameters, columns).compactMap { parameter, value in
+          used.contains(parameter.id) ? value.tokens(viewMode: .sourceAccurate).map(\.text) : nil
+        })
+    }
+    return cases
+  }
+
   let descriptor = RuleDescriptor(
     id: "test.duplicate", severity: redSeverity, summary: "test body duplicates another test")
   let scope = RuleScope.testFiles
 
   func check(_ units: [SourceUnit], context: RuleContext) -> [RuleViolation] {
-    var firstByBody: [String: (path: String, line: Int, name: String)] = [:]
+    var firstByBody: [Key: (path: String, line: Int, name: String)] = [:]
     var violations: [RuleViolation] = []
     let ordered = units.sorted { $0.path < $1.path }
     for unit in ordered {
       for test in TestFile(unit).tests {
         guard let body = test.body, !body.statements.isEmpty else { continue }
-        let key = body.statements.tokens(viewMode: .sourceAccurate).map(\.text)
-          .joined(separator: " ")
+        let key = Key(
+          body: body.statements.tokens(viewMode: .sourceAccurate).map(\.text),
+          cases: cases(of: test, in: body))
         let line = unit.line(of: test.decl.funcKeyword.positionAfterSkippingLeadingTrivia)
         if let first = firstByBody[key] {
           violations.append(

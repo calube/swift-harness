@@ -424,8 +424,10 @@ enum CalibrationRun {
     let retried = results.filter { ($0.attempts?.count ?? 1) > 1 }.count
     let metEvery =
       "met every label"
-      + (retried == 0 ? "" : " (\(retried) of them after a miss, on \(retry.requiredPasses) of "
-        + "\(retry.maxAttempts) attempts)")
+      + (retried == 0
+        ? ""
+        : " (\(retried) of them after a miss, on \(retry.requiredPasses) of "
+          + "\(retry.maxAttempts) attempts)")
     if let replayOf {
       return checked(
         make(

@@ -1,8 +1,8 @@
 import Foundation
-import Synchronization
 import SwiftGateAdapters
 import SwiftGateDomain
 import SwiftGateTestSupport
+import Synchronization
 import Testing
 
 @testable import SwiftGateCLI
@@ -626,7 +626,8 @@ struct CalibrateDesignCommandTests {
     #expect(Self.agentRuns(runner, token: "TOKEN-B") == 1)
     #expect(
       try Self.recordedAttempts(repository) == [
-        "design-claim-checker/overstated-claim": ["pass"], "design-challenger/refuted-api": ["pass"],
+        "design-claim-checker/overstated-claim": ["pass"],
+        "design-challenger/refuted-api": ["pass"],
       ])
   }
 

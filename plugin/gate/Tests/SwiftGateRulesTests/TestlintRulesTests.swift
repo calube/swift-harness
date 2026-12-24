@@ -84,6 +84,130 @@ struct TestlintRulesTests {
     #expect(try lines("test.duplicate", "good/Distinct.swift") == [])
   }
 
+  @Test("Case tables matter when inputs are used — catches losing distinct parameterized coverage")
+  func parameterizedDuplicates() throws {
+    let text = """
+      import Testing
+      @Test("first", arguments: [1, 2])
+      func first(_ n: Int) { #expect(ok(n)) }
+      @Test("different cases", arguments: [3, 4])
+      func second(_ n: Int) { #expect(ok(n)) }
+      @Test("renamed", arguments: [1, 2])
+      func third(_ n: Int) { #expect(ok(n)) }
+      @Test("reordered", arguments: [2, 1,])
+      func reordered(_ n: Int) { #expect(ok(n)) }
+      @Test("unused", arguments: [1])
+      func fourth(_ n: Int) { #expect(ok(0)) }
+      @Test("still unused", arguments: [2])
+      func fifth(_ n: Int) { #expect(ok(0)) }
+      """
+    let result = try RuleEngine(rules: RuleCatalog.testlint).run(
+      [SourceInput(path: "Tests/AppTests/Cases.swift", text: text)],
+      context: RuleContext(scopes: StaticModuleScopes()))
+    #expect(
+      result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == [7, 9, 13])
+  }
+
+  @Test("Only referenced case columns count — catches shadowing and member access mistakes")
+  func usedCaseColumns() throws {
+    let text = """
+      import Testing
+      @Test(arguments: ["a"])
+      func propertyA(_ input: String) { #expect(!input.isEmpty) }
+      @Test(arguments: ["b"])
+      func propertyB(_ input: String) { #expect(!input.isEmpty) }
+      @Test(arguments: ["abc"])
+      func methodA(_ input: String) { #expect(input.hasPrefix("a")) }
+      @Test(arguments: ["axy"])
+      func methodB(_ input: String) { #expect(input.hasPrefix("a")) }
+      @Test(arguments: [1])
+      func localA(_ n: Int) { let n = 3; #expect(n > 0) }
+      @Test(arguments: [2])
+      func localB(_ n: Int) { let n = 3; #expect(n > 0) }
+      @Test(arguments: [1])
+      func closureA(_ n: Int) { #expect([3].allSatisfy { n in n > 0 }) }
+      @Test(arguments: [2])
+      func closureB(_ n: Int) { #expect([3].allSatisfy { n in n > 0 }) }
+      @Test(arguments: [(1, 3), (2, 4)])
+      func columnA(_ n: Int, _ tag: Int) { #expect(n < 8) }
+      @Test(arguments: [(2, 6), (1, 5)])
+      func columnB(_ n: Int, _ tag: Int) { #expect(n < 8) }
+      @Test(arguments: [(2, 6), (3, 5)])
+      func columnC(_ n: Int, _ tag: Int) { #expect(n < 8) }
+      @Test(arguments: [1])
+      func outerA(_ n: Int) { #expect([3].allSatisfy { value in value > n }) }
+      @Test(arguments: [2])
+      func outerB(_ n: Int) { #expect([3].allSatisfy { value in value > n }) }
+      """
+    let result = try RuleEngine(rules: RuleCatalog.testlint).run(
+      [SourceInput(path: "Tests/AppTests/Columns.swift", text: text)],
+      context: RuleContext(scopes: StaticModuleScopes()))
+    #expect(
+      result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == [13, 17, 21])
+  }
+
+  @Test("Inner bindings leave case tables unused — catches treating nested locals as test inputs")
+  func nestedBindings() throws {
+    let text = """
+      import Testing
+      @Test(arguments: [1])
+      func loopA(_ n: Int) { for n in [3] { #expect(n > 0) } }
+      @Test(arguments: [2])
+      func loopB(_ n: Int) { for n in [3] { #expect(n > 0) } }
+      @Test(arguments: [1])
+      func ifA(_ n: Int) { if let n = [3].first { #expect(n > 0) } }
+      @Test(arguments: [2])
+      func ifB(_ n: Int) { if let n = [3].first { #expect(n > 0) } }
+      @Test(arguments: [1])
+      func funcA(_ n: Int) { func check(_ n: Int) { #expect(n > 0) }; check(3) }
+      @Test(arguments: [2])
+      func funcB(_ n: Int) { func check(_ n: Int) { #expect(n > 0) }; check(3) }
+      @Test(arguments: [1])
+      func readsLoopA(_ n: Int) { for n in [n] { #expect(n > 0) } }
+      @Test(arguments: [2])
+      func readsLoopB(_ n: Int) { for n in [n] { #expect(n > 0) } }
+      @Test(arguments: [1])
+      func readsIfA(_ n: Int) { if let n = [n].first { #expect(n > 0) } }
+      @Test(arguments: [2])
+      func readsIfB(_ n: Int) { if let n = [n].first { #expect(n > 0) } }
+      @Test(arguments: [1])
+      func readsFuncA(_ n: Int) { func check(_ n: Int) { #expect(n > 0) }; check(n) }
+      @Test(arguments: [2])
+      func readsFuncB(_ n: Int) { func check(_ n: Int) { #expect(n > 0) }; check(n) }
+      """
+    let result = try RuleEngine(rules: RuleCatalog.testlint).run(
+      [SourceInput(path: "Tests/AppTests/Bindings.swift", text: text)],
+      context: RuleContext(scopes: StaticModuleScopes()))
+    #expect(
+      result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == [5, 9, 13])
+  }
+
+  @Test("Optional bindings read their initializer — catches missing the implicit input in if let")
+  func optionalBindingInputs() throws {
+    for (body, expected) in [
+      ("if let n { #expect(n > 0) }", []),
+      ("if let n = n { #expect(n > 0) }", []),
+      ("guard let n else { return }; #expect(n > 0)", []),
+      ("guard let n = n else { return }; #expect(n > 0)", []),
+      ("let n: Int? = 3; if let n { #expect(n > 0) }", [5]),
+      ("let n: Int? = 3; guard let n else { return }; #expect(n > 0)", [5]),
+    ] as [(String, [Int])] {
+      let text = """
+        import Testing
+        @Test(arguments: [Int?(1)])
+        func first(_ n: Int?) { \(body) }
+        @Test(arguments: [Int?(2)])
+        func second(_ n: Int?) { \(body) }
+        """
+      let result = try RuleEngine(rules: RuleCatalog.testlint).run(
+        [SourceInput(path: "Tests/AppTests/Optional.swift", text: text)],
+        context: RuleContext(scopes: StaticModuleScopes()))
+      #expect(
+        result.findings.filter { $0.ruleID == "test.duplicate" }.compactMap(\.line) == expected,
+        "\(body)")
+    }
+  }
+
   @Test("duplicates are found across files — catches a copy in a sibling file")
   func duplicateAcrossFiles() throws {
     let body = "import Testing\n@Test(\"n — c\")\nfunc a() {\n  #expect(f() == 1)\n}\n"

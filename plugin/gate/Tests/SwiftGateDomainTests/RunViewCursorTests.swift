@@ -27,4 +27,5 @@ struct RunViewCursorTests {
     #expect(listed.cursor != appended.cursor)
     #expect(listed.cursor != rewritten.cursor)
     #expect(EventPayloadGuard.rejection(inJSON: listed.cursor) == nil)
-  }}
+  }
+}

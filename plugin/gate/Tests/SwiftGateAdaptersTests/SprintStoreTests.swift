@@ -129,7 +129,9 @@ struct SprintStoreTests {
     // winning 1 slice, or a slice whose recorded run isn't its winner's.
     let wins = try await withThrowingTaskGroup(of: [Int: String].self) { group in
       for writer in 0..<4 {
-        group.addTask { try await Self.takeSlices(writer: writer, store: scenario.store()) }
+        group.addTask {
+          try await Self.takeSlices(writer: writer, store: scenario.store(), count: sliceCount)
+        }
       }
       var all: [[Int: String]] = []
       for try await won in group { all.append(won) }
@@ -144,9 +146,13 @@ struct SprintStoreTests {
   }
 
   /// Takes whichever slice is next until none is left, returning the slices this writer won.
-  private static func takeSlices(writer: Int, store: SprintStore) async throws -> [Int: String] {
+  private static func takeSlices(writer: Int, store: SprintStore, count: Int) async throws -> [Int:
+    String]
+  {
     var won: [Int: String] = [:]
-    while case .slice(let n)? = try store.read()?.next {
+    // A writer either takes the current slice or loses it to another writer.
+    for _ in 0..<count {
+      guard case .slice(let n)? = try store.read()?.next else { return won }
       let gateRun = "20260927T231700Z-\(writer)\(n)"
       do {
         try await store.apply(.slice(n, gateRun: gateRun))
@@ -154,6 +160,9 @@ struct SprintStoreTests {
       } catch .transition(.outOfOrder) {
         continue
       }
+    }
+    if case .slice? = try store.read()?.next {
+      Issue.record("A slice is still available after every writer attempt")
     }
     return won
   }

@@ -153,7 +153,6 @@ import Testing
         == prefix + "whether the plan branch changes the file couldn't be read")
   }
 
-
   @Test(
     "a final GREEN over a qa run that verified no row says so straight after the final line — catches a run report that leads with GREEN when no validation row ran"
   )

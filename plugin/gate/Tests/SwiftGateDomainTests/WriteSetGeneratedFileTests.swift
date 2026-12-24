@@ -63,7 +63,8 @@ struct WriteSetGeneratedFileTests {
         ["Packages/A/Package.resolved", "Packages/A/Sources/A/A.swift"],
         writeSet: ["Packages/A/Sources/"]) == [])
     #expect(
-      WriteSet.outsideChanges(["Packages/A/Package.resolved"], writeSet: ["Packages/A/Package.swift"])
+      WriteSet.outsideChanges(
+        ["Packages/A/Package.resolved"], writeSet: ["Packages/A/Package.swift"])
         == [])
     #expect(WriteSet.outsideChanges(["Package.resolved"], writeSet: ["Package.swift"]) == [])
     let project = [

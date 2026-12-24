@@ -34,8 +34,9 @@ public struct DerivedDataSeeding: Sendable {
     let packages = "\(copy.seed)/\(Self.sourcePackages)"
     guard files.fileExists(atPath: "\(packages)/\(Self.workspaceState)") else { return .noSeed }
     let destination = URL(filePath: copy.destination, directoryHint: .isDirectory)
+    let token = UUID().uuidString  // swiftgate:allow det.uuid-init — isolate concurrent seed copies
     let staging = destination.deletingLastPathComponent().appending(
-      path: ".\(destination.lastPathComponent).seeding-\(UUID().uuidString)",
+      path: ".\(destination.lastPathComponent).seeding-\(token)",
       directoryHint: .isDirectory)
     defer { try? files.removeItem(at: staging) }
     do {

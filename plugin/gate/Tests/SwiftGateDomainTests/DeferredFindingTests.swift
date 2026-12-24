@@ -21,7 +21,8 @@ struct DeferredFindingTests {
 
   static func captured() throws -> Captured {
     try JSONDecoder().decode(
-      Captured.self, from: try Fixture.data("BuildReturn/deferral-owner/engine-return-and-ledger.json"))
+      Captured.self,
+      from: try Fixture.data("BuildReturn/deferral-owner/engine-return-and-ledger.json"))
   }
 
   static func ledgerTask(_ task: Captured.Task) -> LedgerTask {

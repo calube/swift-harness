@@ -60,7 +60,11 @@ private struct ProfileShell {
     process.arguments = ["-f", "-c", Self.profile + "\neval " + quoted]
     process.currentDirectoryURL = directory
     let input = Pipe()
-    let output = Pipe()
+    // A pipe can fill before the command exits. Keep stdout and stderr in write order.
+    let file = directory.appending(path: UUID().uuidString)
+    try Data().write(to: file)
+    let output = try FileHandle(forWritingTo: file)
+    defer { try? output.close() }
     process.standardInput = input
     process.standardOutput = output
     process.standardError = output
@@ -68,26 +72,27 @@ private struct ProfileShell {
     process.terminationHandler = { _ in exited.finish() }
     try process.run()
     defer { withExtendedLifetime(input) {} }
-    guard let seconds else {
-      await withTaskCancellationHandler {
-        for await _ in exits {}
-      } onCancel: {
+    let deadline = seconds.map { bound in
+      Task {
+        do {
+          try await ContinuousClock().sleep(for: .seconds(bound))
+        } catch {
+          return false
+        }
+        guard process.isRunning else { return false }
         process.terminate()
+        return true
       }
-      let data = output.fileHandleForReading.readDataToEndOfFile()
-      return (String(decoding: data, as: UTF8.self), process.terminationStatus)
     }
-    let deadline = Date().addingTimeInterval(seconds)
-    while process.isRunning, Date() < deadline {
-      try await Task.sleep(for: .milliseconds(20))
+    await withTaskCancellationHandler {
+      for await _ in exits {}
+    } onCancel: {
+      if process.isRunning { process.terminate() }
     }
-    guard !process.isRunning else {
-      process.terminate()
-      process.waitUntilExit()
-      return nil
-    }
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    return (String(decoding: data, as: UTF8.self), process.terminationStatus)
+    deadline?.cancel()
+    try Task.checkCancellation()
+    if await deadline?.value == true { return nil }
+    return (try String(contentsOf: file, encoding: .utf8), process.terminationStatus)
   }
 
   func contents(_ name: String) throws -> String {
@@ -205,7 +210,8 @@ struct RunBashRewriteTests {
   func isolationPreservesCommand() async throws {
     let shell = try ProfileShell()
     defer { shell.remove() }
-    let command = "mkdir -p 'a b' && cd 'a b' && printf '%s\\n' \"it's\" '$HOME' && pwd -P | "
+    let command =
+      "mkdir -p 'a b' && cd 'a b' && printf '%s\\n' \"it's\" '$HOME' && pwd -P | "
       + "sed 's#.*/##'; python3 - <<'PY'\nprint('q\\'s')\nPY\nexit 3"
 
     let isolated = RunBashRewrite.isolated(command)

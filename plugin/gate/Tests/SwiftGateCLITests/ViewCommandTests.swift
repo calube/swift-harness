@@ -447,7 +447,8 @@ struct ViewCommandTests {
     #expect(live == snapshot)
     if live != snapshot {
       for key in Set(live.allKeys.compactMap { $0 as? String }).union(
-        snapshot.allKeys.compactMap { $0 as? String }).sorted()
+        snapshot.allKeys.compactMap { $0 as? String }
+      ).sorted()
       where !((live[key] as AnyObject).isEqual(snapshot[key])) {
         Issue.record("\(key) differs from the snapshot")
       }

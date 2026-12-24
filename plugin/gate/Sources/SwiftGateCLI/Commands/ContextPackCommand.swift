@@ -891,7 +891,8 @@ enum ContextPackRun {
         by: task,
         in: ContextPackTaskReturn.deferrals(
           buildRun: runID,
-          planDirectory: ContextPackFiles.resolve(ledgerPath, root: root).deletingLastPathComponent(),
+          planDirectory: ContextPackFiles.resolve(ledgerPath, root: root)
+            .deletingLastPathComponent(),
           ledger: ledgerData))
     }
 

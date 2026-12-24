@@ -192,7 +192,8 @@ struct SimAuditScopeTests {
     let notes = try #require(json["notes"] as? [[String: Any]])
     #expect(notes.first?["rule"] as? String == SimAuditScope.untargetedRuleID)
     #expect(json["verdict"] as? String == "GREEN")
-    #expect(report.text.contains("\(SimAuditScope.untargetedRuleID): 27 controls "), "\(report.text)")
+    #expect(
+      report.text.contains("\(SimAuditScope.untargetedRuleID): 27 controls "), "\(report.text)")
     let history = try report.runReport(durationMilliseconds: 10)
     #expect(history.findings.map(\.ruleID) == [SimAuditScope.untargetedRuleID])
     #expect(history.findings.map(\.severity) == [.nit])

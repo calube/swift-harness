@@ -305,8 +305,9 @@ struct BatchFlowRunnerTests {
     try Fixture.data("QA/short-state/recorded-short.video.mp4").write(to: video)
 
     let missing = await BatchFlowRunner(
-      agentDevice: LiveAgentDevice(runner: try Self.shortStateRunner("recorded-short", status: 0)))
-      .commitFrames(outcome.frames, video: video, store: run.store)
+      agentDevice: LiveAgentDevice(runner: try Self.shortStateRunner("recorded-short", status: 0))
+    )
+    .commitFrames(outcome.frames, video: video, store: run.store)
 
     #expect(missing == [])
     let steps = try run.store.steps()
@@ -337,8 +338,9 @@ struct BatchFlowRunnerTests {
       flow: "QA/short-state/short-state.flow.json", recordTo: Self.recordedShortVideo)
 
     let missing = await BatchFlowRunner(
-      agentDevice: LiveAgentDevice(runner: try Self.shortStateRunner("recorded-short", status: 0)))
-      .commitFrames(outcome.frames, video: nil, store: run.store)
+      agentDevice: LiveAgentDevice(runner: try Self.shortStateRunner("recorded-short", status: 0))
+    )
+    .commitFrames(outcome.frames, video: nil, store: run.store)
 
     #expect(missing.count == 2, "\(missing)")
     #expect(missing.allSatisfy { $0.hasSuffix("no video to take its screenshot from") })
@@ -360,7 +362,13 @@ struct BatchFlowRunnerTests {
 
     try await AVVideoFrames().frame(video: video, atMs: 600_000, to: png)
 
-    let source = try #require(CGImageSourceCreateWithURL(png as CFURL, nil))
-    #expect(CGImageSourceCreateImageAtIndex(source, 0, nil) != nil)
+    // The captured clip's final distinct frame begins at 3.612 s and ends at 3.825 s.
+    let last = root.appending(path: "expected.png")
+    let first = root.appending(path: "first.png")
+    try await AVVideoFrames().frame(video: video, atMs: 3_700, to: last)
+    try await AVVideoFrames().frame(video: video, atMs: 0, to: first)
+    let actual = try Data(contentsOf: png)
+    #expect(try actual == Data(contentsOf: last))
+    #expect(try actual != Data(contentsOf: first))
   }
 }

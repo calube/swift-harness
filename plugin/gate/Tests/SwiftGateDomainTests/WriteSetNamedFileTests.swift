@@ -3,7 +3,8 @@ import SwiftGateDomain
 import SwiftGateTestSupport
 import Testing
 
-@Suite("a fixer's notes name an edit outside its write set by any path ending that fits 1 changed file")
+@Suite(
+  "a fixer's notes name an edit outside its write set by any path ending that fits 1 changed file")
 struct WriteSetNamedFileTests {
   /// The write-set rules `check-return --fix` gives `taskReturn`, whose branch changed `changed`.
   static func writeSetRules(
@@ -33,7 +34,8 @@ struct WriteSetNamedFileTests {
   )
   func trialFixerNamedItsFileByName() throws {
     let folder = "BuildReturn/send-money-4"
-    let taskReturn = try TaskReturnJSON.decode(try Fixture.data("\(folder)/fix-send-flow-core.json"))
+    let taskReturn = try TaskReturnJSON.decode(
+      try Fixture.data("\(folder)/fix-send-flow-core.json"))
     let changed = try Fixture.text("\(folder)/fix-send-flow-core.changed.txt")
       .split(whereSeparator: \.isNewline).map(String.init)
     let writeSet = try JSONDecoder().decode(
@@ -55,19 +57,25 @@ struct WriteSetNamedFileTests {
     ]
     let writeSet = ["Packages/Feature/Sources/Core/"]
     #expect(
-      Self.writeSetRules(Self.fixReturn(notes: "Only AppView.swift changed."), changed: changed,
+      Self.writeSetRules(
+        Self.fixReturn(notes: "Only AppView.swift changed."), changed: changed,
         writeSet: writeSet) == [.outsideWriteSetUnexplained])
     #expect(
       Self.writeSetRules(
-        Self.fixReturn(notes: "Changed Feature/Sources/UI/AppView.swift and Other/Sources/UI/AppView.swift."),
+        Self.fixReturn(
+          notes: "Changed Feature/Sources/UI/AppView.swift and Other/Sources/UI/AppView.swift."),
         changed: changed, writeSet: writeSet) == [])
 
-    let one = ["Packages/Feature/Sources/UI/AppView.swift", "Packages/Feature/Sources/Core/Store.swift"]
+    let one = [
+      "Packages/Feature/Sources/UI/AppView.swift", "Packages/Feature/Sources/Core/Store.swift",
+    ]
     #expect(
-      Self.writeSetRules(Self.fixReturn(notes: "Only MyAppView.swift changed."), changed: one,
+      Self.writeSetRules(
+        Self.fixReturn(notes: "Only MyAppView.swift changed."), changed: one,
         writeSet: writeSet) == [.outsideWriteSetUnexplained])
     #expect(
-      Self.writeSetRules(Self.fixReturn(notes: "Only UI/AppView.swift changed."), changed: one,
+      Self.writeSetRules(
+        Self.fixReturn(notes: "Only UI/AppView.swift changed."), changed: one,
         writeSet: writeSet) == [])
   }
 }

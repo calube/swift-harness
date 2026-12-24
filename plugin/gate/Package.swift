@@ -19,6 +19,7 @@ let package = Package(
       dependencies: [
         "SwiftGateDomain",
         .product(name: "SwiftSyntax", package: "swift-syntax"),
+        .product(name: "SwiftLexicalLookup", package: "swift-syntax"),
         .product(name: "SwiftParser", package: "swift-syntax"),
       ]
     ),

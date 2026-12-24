@@ -36,20 +36,21 @@ struct UnboundedWaitRule: FileRule {
           "the stream never yields with the change reverted, so the test waits until the gate's "
           + "own deadline kills it instead of failing")
     }
-    return firstElements + (whiles + repeats).compactMap { loop, condition, body in
-      guard Self.awaits(body), !Self.isBounded(condition), !Self.leaves(body, loop: loop) else {
-        return nil
+    return firstElements
+      + (whiles + repeats).compactMap { loop, condition, body in
+        guard Self.awaits(body), !Self.isBounded(condition), !Self.leaves(body, loop: loop) else {
+          return nil
+        }
+        return unit.violation(
+          at: loop,
+          message:
+            "this loop waits on `\(condition)` by awaiting, with no deadline or attempt cap in its "
+            + "condition and no break, return or throw in its body; bound it (a clock deadline, a "
+            + "turn count) and record an issue when the bound passes",
+          failureScenario:
+            "the condition never holds with the change reverted, so the test spins until the gate's "
+            + "own deadline kills it instead of failing")
       }
-      return unit.violation(
-        at: loop,
-        message:
-          "this loop waits on `\(condition)` by awaiting, with no deadline or attempt cap in its "
-          + "condition and no break, return or throw in its body; bound it (a clock deadline, a "
-          + "turn count) and record an issue when the bound passes",
-        failureScenario:
-          "the condition never holds with the change reverted, so the test spins until the gate's "
-          + "own deadline kills it instead of failing")
-    }
   }
 
   private static func awaits(_ body: CodeBlockSyntax) -> Bool {

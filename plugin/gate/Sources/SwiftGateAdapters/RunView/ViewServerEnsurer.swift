@@ -129,8 +129,7 @@ public struct ViewServerEnsurer: Sendable {
   }
 
   /// Starts the server with its output going to the registry's log; returns its pid.
-  private func launch(executable: String, arguments: [String], directory: String) throws -> Int32
-  {
+  private func launch(executable: String, arguments: [String], directory: String) throws -> Int32 {
     do {
       try FileManager.default.createDirectory(
         at: registry.log.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -159,7 +158,11 @@ public struct ViewServerEnsurer: Sendable {
       do {
         // A stored async closure that sleeps aborts the process with "freed pointer was not the
         // last allocation", so the real sleep is called here, not through a default closure.
-        if let wait { try await wait(step) } else { try await Task.sleep(for: step) }
+        if let wait {
+          try await wait(step)
+        } else {
+          try await Task.sleep(for: step)  // swiftgate:allow det.task-sleep — live server poll
+        }
       } catch {
         return nil
       }
@@ -189,4 +192,3 @@ public struct LiveViewServerProbe: ViewServerProbing {
     return (object["pid"] as? Int) == Int(record.pid)
   }
 }
-

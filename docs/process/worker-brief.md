@@ -18,7 +18,13 @@ owns the plan and merges your work. Your task IDs and worktree are given in your
    protocols in `SwiftGateAdapters`; CLI thin. Swift 6 language mode, no `@unchecked Sendable`,
    `try!`, `as!`, `nonisolated(unsafe)` without a same-line reason.
 4. **Gates run in the FOREGROUND** (never background a test/build and wait). Self-gate before each commit:
-   `cd plugin/gate && swift build && swift test && swift format lint --strict -r Sources Tests Package.swift`
+
+   ```bash
+   cd plugin/gate && swift build && swift test && \
+     find Sources Tests Package.swift -path Tests/Fixtures -prune -o -type f -name '*.swift' -exec swift format lint --strict {} +
+   ```
+
+   Keep captured tool input under `Tests/Fixtures` byte for byte. Run the command above
    (plus `tests/shim_test.sh` if you touched `plugin/bin/` or `plugin/gate/Package.swift`). Timeouts up to 10 min are fine.
 5. **Commits.** One commit per task (more if natural), message `feat(gate): …` / `test(gate): …` /
    `docs: …` / `feat(examples): …`, ending with a blank line and

@@ -189,7 +189,9 @@ public enum ContextPackTaskReturn {
     -> [DeferredFinding]
   {
     ledger.tasks.flatMap { task -> [DeferredFinding] in
-      guard case .success(let notes) = notes(forTask: task.id, buildRun: runID, planDirectory: planDirectory)
+      guard
+        case .success(let notes) = notes(
+          forTask: task.id, buildRun: runID, planDirectory: planDirectory)
       else { return [] }
       return DeferredFinding.parse(notes: notes, task: task.id)
     }
