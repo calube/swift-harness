@@ -61,7 +61,7 @@ public actor MachineLockHolder {
       if held == nil, let descriptor = try take(hold, for: executable) {
         held = (descriptor, hold)
       }
-      if held != nil {
+      if let held, held.hold == .exclusive || hold == .shared {
         commands += 1
         if announced {
           announced = false
@@ -77,7 +77,10 @@ public actor MachineLockHolder {
       }
       if !announced {
         announced = true
-        notify("waiting for another heavy run on this machine to release \(lock.path)")
+        notify(
+          held == nil
+            ? "waiting for another heavy run on this machine to release \(lock.path)"
+            : "waiting for this run's own builds, then for \(lock.path)")
       }
       // A cancelled sleep returns at once; the top of the loop reports it.
       try? await Task.sleep(for: pollInterval)  // swiftgate:allow det.task-sleep — queue poll
@@ -92,7 +95,7 @@ public actor MachineLockHolder {
     // daemon the build leaves behind would keep the lock.
     let fd = open(lock.path, O_RDONLY | O_CREAT | O_CLOEXEC, 0o666)
     guard fd >= 0 else { throw unusable(errno, for: executable) }
-    if flock(fd, LOCK_EX | LOCK_NB) == 0 { return fd }
+    if flock(fd, (hold == .shared ? LOCK_SH : LOCK_EX) | LOCK_NB) == 0 { return fd }
     let code = errno
     close(fd)
     guard code == EWOULDBLOCK || code == EINTR else { throw unusable(code, for: executable) }

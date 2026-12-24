@@ -61,7 +61,13 @@ public struct MachineLock: Sendable, Equatable {
     guard arguments.first != "hook", let value = environment[variable], !value.isEmpty else {
       return nil
     }
-    guard let lock = MachineLock(path: value) else { throw .path(value) }
+    let builds: Hold
+    switch environment[buildsVariable] ?? "" {
+    case "": builds = .exclusive
+    case "shared": builds = .shared
+    case let other: throw .builds(other)
+    }
+    guard let lock = MachineLock(path: value, builds: builds) else { throw .path(value) }
     return lock
   }
 
@@ -71,7 +77,11 @@ public struct MachineLock: Sendable, Equatable {
   /// machine to itself. `swift test` compiles too, and counts as a build.
   public func hold(executable: String, arguments: [String]) -> Hold? {
     guard Self.covers(executable: executable, arguments: arguments) else { return nil }
-    return .exclusive
+    let command = Self.command(executable: executable, arguments: arguments)
+    let testsOnSimulator =
+      command.name == "xcodebuild"
+      && command.arguments.contains { ["test", "test-without-building"].contains($0) }
+    return testsOnSimulator ? .exclusive : builds
   }
 
   /// Whether a command compiles or tests, which is what loads the machine. A command that only

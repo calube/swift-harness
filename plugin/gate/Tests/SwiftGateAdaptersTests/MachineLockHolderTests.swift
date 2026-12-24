@@ -33,10 +33,10 @@ struct MachineLockHolderTests {
   }
 
   /// Another process's hold: `flock` belongs to the open file, so a second open is a stranger.
-  func takeElsewhere() -> Int32? {
+  func takeElsewhere(_ mode: Int32 = LOCK_EX) -> Int32? {
     let fd = open(path, O_RDONLY | O_CREAT | O_CLOEXEC, 0o666)
     guard fd >= 0 else { return nil }
-    guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+    guard flock(fd, mode | LOCK_NB) == 0 else {
       close(fd)
       return nil
     }
@@ -144,6 +144,47 @@ struct MachineLockHolderTests {
     }
     #expect(!freeAfterInner)
     #expect(await comesFree())
+  }
+
+  @Test(
+    "a shared hold goes beside another run's and keeps an exclusive one out — catches builds queueing though they may share, or a simulator test beside a build"
+  )
+  func sharedBesideShared() async throws {
+    defer { unlink(path) }
+    let other = try #require(takeElsewhere(LOCK_SH))
+    let holder = try holder(timeout: .milliseconds(20))
+    let ranBeside = try await holder.holding(for: "swift", as: .shared) { true }
+    #expect(ranBeside)
+    await #expect(throws: ProcessRunnerError.self) {
+      try await holder.holding(for: "xcodebuild", as: .exclusive) {}
+    }
+    close(other)
+    let keptOut = try await holder.holding(for: "swift", as: .shared) { !isFree() }
+    #expect(keptOut)
+  }
+
+  @Test(
+    "an exclusive command waits for its own run's shared build, and says so — catches a simulator test started beside its own run's build, or a wait blamed on another run"
+  )
+  func waitsForOwnBuild() async throws {
+    defer { unlink(path) }
+    let notes = Notes()
+    let holder = try holder(notes: notes)
+    let testing = Flag()
+
+    try await withThrowingTaskGroup(of: Void.self) { group in
+      try await holder.holding(for: "swift", as: .shared) {
+        group.addTask {
+          try await holder.holding(for: "xcodebuild", as: .exclusive) { testing.raise() }
+        }
+        while notes.all.isEmpty, !testing.isRaised { await Task.yield() }
+        #expect(!testing.isRaised)
+      }
+      try await group.waitForAll()
+    }
+
+    #expect(testing.isRaised)
+    #expect(notes.all.first?.contains("own builds") == true)
   }
 
   @Test(

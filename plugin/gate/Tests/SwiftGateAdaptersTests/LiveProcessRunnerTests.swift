@@ -83,6 +83,37 @@ struct LiveProcessRunnerTests {
     #expect(try await run("--version") == "lock=\(path)\n")
   }
 
+  @Test(
+    "with shared builds, a build runs beside another run's and a simulator test doesn't — catches the setting read but never passed to the lock"
+  )
+  func sharedBuildsReachTheMachineLock() async throws {
+    let directory = TestTemporaryDirectory.root
+      .appending(path: "swiftgate-shared-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let tool = directory.appending(path: "xcodebuild").path
+    try Data("#!/bin/sh\necho ran\n".utf8).write(to: URL(filePath: tool))
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool)
+    let path = directory.appending(path: "heavy.lock").path
+    let lock = try #require(MachineLock(path: path, builds: .shared))
+    let other = open(path, O_RDONLY | O_CREAT | O_CLOEXEC, 0o666)
+    try #require(other >= 0)
+    defer { close(other) }
+    try #require(flock(other, LOCK_SH | LOCK_NB) == 0)
+    func run(_ action: String) async throws -> String {
+      try await MachineLockScope.$current.withValue(
+        MachineLockHolder(lock, timeout: .milliseconds(50), pollInterval: .milliseconds(5)) { _ in }
+      ) {
+        try await runner.run(
+          ProcessInvocation(executable: tool, arguments: [action], timeout: Self.ample)
+        ).stdout.text
+      }
+    }
+
+    #expect(try await run("build-for-testing") == "ran\n")
+    await #expect(throws: ProcessRunnerError.self) { _ = try await run("test") }
+  }
+
   @Test("missing executable is a launch failure — catches a missing tool reported as RED")
   func missingExecutableIsLaunchFailure() async {
     await #expect {
