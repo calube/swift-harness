@@ -76,14 +76,22 @@ struct ChildViewActionRule: FileRule {
         for element in cases.elements {
           guard let parameters = element.parameterClause?.parameters, parameters.count == 1,
             let type = parameters.first?.type,
-            type.as(MemberTypeSyntax.self)?.name.text == "Action"
-              || type.as(IdentifierTypeSyntax.self)?.name.text == "ActionOf"
+            isChildAction(type)
           else { continue }
           names.insert(element.name.text)
         }
       }
     }
     return names
+  }
+
+  private func isChildAction(_ type: TypeSyntax) -> Bool {
+    guard let member = type.as(MemberTypeSyntax.self) else {
+      return type.as(IdentifierTypeSyntax.self)?.name.text == "ActionOf"
+    }
+    return member.name.text == "Action"
+      || (member.name.text == "ActionOf"
+        && member.baseType.as(IdentifierTypeSyntax.self)?.name.text == "ComposableArchitecture")
   }
 
   private func matchesView(_ pattern: PatternSyntax, children: Set<String>) -> Bool {

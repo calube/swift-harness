@@ -11,9 +11,11 @@ enum ViewBoundaryRules {
       })
     else { return [] }
     return index.attributes.compactMap { attribute in
+      let name = attribute.attributeName.trimmedDescription
       guard
-        ["Dependency", "Dependencies.Dependency", "ComposableArchitecture.Dependency"]
-          .contains(attribute.attributeName.trimmedDescription),
+        ["Dependency", "Dependencies.Dependency", "ComposableArchitecture.Dependency"].contains(
+          name),
+        name != "Dependency" || !shadows(name, at: attribute),
         enclosingView(attribute, in: unit) != nil
       else { return nil }
       return unit.violation(
@@ -28,12 +30,9 @@ enum ViewBoundaryRules {
   ) { unit, index, _ in
     guard index.imports.contains(where: { $0.path.first?.name.text == "ComposableArchitecture" })
     else { return [] }
-    let fileDeclaresStore = unit.tree.statements.contains { declaresStore($0.item) }
     return index.calls.compactMap { call in
       guard call.arguments.first?.label?.text == "initialState",
-        let view = enclosingView(call, in: unit),
-        constructsStore(call, in: view, fileDeclaresStore: fileDeclaresStore),
-        !inPreviews(call, of: view)
+        enclosingView(call, in: unit) != nil, constructsStore(call), !inPreviews(call)
       else { return nil }
       return unit.violation(
         atStartOf: call.calledExpression,
@@ -43,14 +42,29 @@ enum ViewBoundaryRules {
     }
   }
 
-  private static func declaresStore(_ decl: some SyntaxProtocol) -> Bool {
-    (decl.isProtocol(DeclGroupSyntax.self) || decl.is(TypeAliasDeclSyntax.self))
-      && decl.asProtocol(NamedDeclSyntax.self)?.name.text == "Store"
+  /// Only direct declarations in an enclosing scope can hide an imported type.
+  private static func shadows(_ name: String, at node: some SyntaxProtocol) -> Bool {
+    func declaresType(_ decl: some SyntaxProtocol) -> Bool {
+      (decl.isProtocol(DeclGroupSyntax.self) || decl.is(TypeAliasDeclSyntax.self))
+        && decl.asProtocol(NamedDeclSyntax.self)?.name.text == name
+    }
+
+    for scope in sequence(first: Syntax(node), next: \.parent) {
+      if let items = scope.as(CodeBlockItemListSyntax.self),
+        items.contains(where: { declaresType($0.item) })
+      {
+        return true
+      }
+      if let members = scope.as(MemberBlockItemListSyntax.self),
+        members.contains(where: { declaresType($0.decl) })
+      {
+        return true
+      }
+    }
+    return false
   }
 
-  private static func constructsStore(
-    _ call: FunctionCallExprSyntax, in view: any DeclGroupSyntax, fileDeclaresStore: Bool
-  ) -> Bool {
+  private static func constructsStore(_ call: FunctionCallExprSyntax) -> Bool {
     if let member = call.calledMember, member.declName.baseName.text == "init", member.base == nil {
       // Only a direct initializer inherits the binding's type. Nested calls have their own context.
       guard let clause = call.parent?.as(InitializerClauseSyntax.self),
@@ -70,30 +84,32 @@ enum ViewBoundaryRules {
           == "ComposableArchitecture"
       }
     }
-    return !fileDeclaresStore && !view.memberBlock.members.contains { declaresStore($0.decl) }
+    return !shadows("Store", at: call)
   }
 
-  private static func inPreviews(_ call: FunctionCallExprSyntax, of view: any DeclGroupSyntax)
-    -> Bool
-  {
-    guard
-      view.inheritanceClause?.inheritedTypes.contains(where: {
-        ["PreviewProvider", "SwiftUI.PreviewProvider"].contains($0.type.trimmedDescription)
-      }) == true
-    else { return false }
-
-    var ancestor = call.parent
-    while let node = ancestor, node.id != view.id {
-      if let binding = node.as(PatternBindingSyntax.self),
+  /// A preview can declare its own host view between the store and the preview boundary.
+  private static func inPreviews(_ call: FunctionCallExprSyntax) -> Bool {
+    for node in sequence(first: Syntax(call), next: \.parent) {
+      if isPreviewMacro(node) { return true }
+      guard let binding = node.as(PatternBindingSyntax.self),
         binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.text == "previews",
         let variable = binding.parent?.parent?.as(VariableDeclSyntax.self),
-        variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.static) })
-      {
+        variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.static) }),
+        let owner = sequence(first: node, next: \.parent)
+          .first(where: { $0.isProtocol(DeclGroupSyntax.self) })?.asProtocol(DeclGroupSyntax.self)
+      else { continue }
+      if owner.inheritanceClause?.inheritedTypes.contains(where: {
+        ["PreviewProvider", "SwiftUI.PreviewProvider"].contains($0.type.trimmedDescription)
+      }) == true {
         return true
       }
-      ancestor = node.parent
     }
     return false
+  }
+
+  private static func isPreviewMacro(_ node: Syntax) -> Bool {
+    node.as(MacroExpansionExprSyntax.self)?.macroName.text == "Preview"
+      || node.as(MacroExpansionDeclSyntax.self)?.macroName.text == "Preview"
   }
 
   /// Stop at the innermost type. App entry points, preview providers and nested helpers do
@@ -103,20 +119,14 @@ enum ViewBoundaryRules {
   )? {
     var ancestor = node.parent
     while let current = ancestor {
-      if current.as(MacroExpansionExprSyntax.self)?.macroName.text == "Preview"
-        || current.as(MacroExpansionDeclSyntax.self)?.macroName.text == "Preview"
-      {
-        return nil
-      }
+      if isPreviewMacro(current) { return nil }
       if let type = current.asProtocol(DeclGroupSyntax.self) {
         let isView = type.inheritanceClause?.inheritedTypes.contains {
           switch $0.type.trimmedDescription {
           case "SwiftUI.View": return true
           case "View":
             return unit.syntaxIndex.imports.contains { $0.path.first?.name.text == "SwiftUI" }
-              && !unit.tree.statements.contains {
-                $0.item.as(ProtocolDeclSyntax.self)?.name.text == "View"
-              }
+              && !shadows("View", at: current)
           default: return false
           }
         }
@@ -172,7 +182,26 @@ struct ViewNavigationRule: FileRule {
       reference = expression.as(DeclReferenceExprSyntax.self)
     }
     guard let name = reference?.baseName.text, name.first == "$" else { return nil }
-    return String(name.dropFirst())
+    let property = String(name.dropFirst())
+    if expression.is(DeclReferenceExprSyntax.self), isBindingParameter(property, at: expression) {
+      return nil
+    }
+    return property
+  }
+
+  private func isBindingParameter(_ name: String, at expression: ExprSyntax) -> Bool {
+    for node in sequence(first: Syntax(expression), next: \.parent) {
+      if node.isProtocol(DeclGroupSyntax.self) { break }
+      guard let function = node.as(FunctionDeclSyntax.self) else { continue }
+      for parameter in function.signature.parameterClause.parameters
+      where (parameter.secondName ?? parameter.firstName).text == name {
+        return parameter.attributes.contains {
+          guard let attribute = $0.as(AttributeSyntax.self) else { return false }
+          return ["Binding", "SwiftUI.Binding"].contains(attribute.attributeName.trimmedDescription)
+        }
+      }
+    }
+    return false
   }
 
   private func declaresState(_ item: MemberBlockItemSyntax, named name: String) -> Bool {

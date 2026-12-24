@@ -121,6 +121,126 @@ struct FeatureBoundaryTests {
     #expect(result.findings.compactMap(\.line) == [7, 9])
   }
 
+  @Test(
+    "Only visible declarations shadow Store — catches blocking sibling and function-local types")
+  func lexicalStore() throws {
+    let result = try Self.run(
+      """
+      import SwiftUI
+      import ComposableArchitecture
+      enum Feature {
+        struct Panel: View {
+          let cache = Store(initialState: 0)
+          let typed: Store = .init(initialState: 0)
+          let live = ComposableArchitecture.Store(initialState: Feed.State()) { Feed() }
+        }
+        struct Store { let initialState: Int }
+      }
+      struct Other: View {
+        func make() {
+          struct Store { let initialState: Int }
+          let _ = Store(initialState: 0)
+          let _: Store = .init(initialState: 0)
+          let _: ComposableArchitecture.Store<Feed.State, Feed.Action> =
+            .init(initialState: Feed.State()) { Feed() }
+        }
+        let live = Store(initialState: Feed.State()) { Feed() }
+      }
+      """)
+    #expect(result.findings.compactMap(\.line) == [7, 17, 19])
+    #expect(Set(result.findings.map(\.ruleID)) == ["arch.view-store"])
+  }
+
+  @Test("Local view and wrapper names stay local — catches treating a shadowed name as an import")
+  func lexicalViewAndDependency() throws {
+    let result = try Self.run(
+      #"""
+      import SwiftUI
+      import ComposableArchitecture
+      @propertyWrapper struct Dependency { var wrappedValue: Int }
+      enum Tools {
+        protocol View {}
+        struct Inspector: View {
+          @Dependencies.Dependency(\.date) var date
+          let store = Store(initialState: Feed.State()) { Feed() }
+        }
+        struct Live: SwiftUI.View {
+          @Dependency var count = 0
+          @ComposableArchitecture.Dependency(\.date) var date
+          let store = Store(initialState: Feed.State()) { Feed() }
+        }
+      }
+      struct Outside: View {
+        @Dependencies.Dependency(\.date) var date
+      }
+      """#)
+    #expect(result.findings.compactMap(\.line) == [12, 13, 17])
+    #expect(
+      result.findings.map(\.ruleID) == [
+        "arch.view-dependency", "arch.view-store", "arch.view-dependency",
+      ])
+  }
+
+  @Test("Preview hosts may construct stores — catches stopping at the host before its preview")
+  func previewHosts() throws {
+    let result = try Self.run(
+      """
+      import SwiftUI
+      import ComposableArchitecture
+      #Preview {
+        struct PreviewContent: View {
+          let store = Store(initialState: Feed.State()) { Feed() }
+        }
+        return PreviewContent()
+      }
+      struct Panel: View, SwiftUI.PreviewProvider {
+        static var previews: some View {
+          struct Host: View {
+            let store = Store(initialState: Feed.State()) { Feed() }
+          }
+          return Host()
+        }
+        var body: some View {
+          struct Host: View {
+            let store = Store(initialState: Feed.State()) { Feed() }
+          }
+          return Host()
+        }
+      }
+      """)
+    #expect(result.findings.compactMap(\.line) == [18])
+    #expect(result.findings.map(\.ruleID) == ["arch.view-store"])
+  }
+
+  @Test("A binding parameter hides only the bare projection — catches a sheet on a caller's flag")
+  func bindingParameter() throws {
+    let result = try Self.run(
+      """
+      import SwiftUI
+      struct Panel: View {
+        @State var show = false
+        func overlay(@Binding _ show: Bool) -> some View {
+          Text("Feed")
+            .sheet(isPresented: $show) {}
+            .sheet(isPresented: self.$show) {}
+        }
+        var body: some View { Text("Feed").sheet(isPresented: $show) {} }
+      }
+      """)
+    #expect(result.findings.compactMap(\.line) == [7, 9])
+    #expect(result.findings.map(\.severity) == [.minor, .minor])
+  }
+
+  @Test("TCA ActionOf can name its module — catches missing a qualified child action")
+  func qualifiedChild() throws {
+    let qualified = Self.reducer.replacingOccurrences(
+      of: "Feed.Action", with: "ComposableArchitecture.ActionOf<Feed>")
+    let unrelated = qualified.replacingOccurrences(
+      of: "ComposableArchitecture.ActionOf", with: "Other.ActionOf")
+    #expect(try Self.run(qualified).findings.compactMap(\.line) == [7, 8])
+    #expect(try Self.run(unrelated).findings.isEmpty)
+  }
+
   @Test("Only the preview witness is exempt — catches ignoring a provider's production body")
   func previewWitness() throws {
     let result = try Self.run(
