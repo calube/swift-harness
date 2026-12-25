@@ -30,13 +30,9 @@ struct RepositoryScriptTests {
   static let discoveredMjsScripts = mjsScripts(
     in: Fixture.harnessCheckout.appending(path: "tests", directoryHint: .isDirectory))
 
-  /// Scripts whose real push gate has overrun the 60s timeout on a loaded machine (issue #8).
-  /// They run as a disabled test, so the gate reports them skipped rather than passed.
-  static let loadSensitiveMjsScripts: Set = [
-    "skill_gate_walks_test.mjs", "skill_surface_baseline_walk_test.mjs",
-    "run_viewer_board_test.mjs", "run_viewer_live_test.mjs", "run_viewer_page_test.mjs",
-    "run_viewer_report_test.mjs",
-  ]
+  /// Only a hung script should reach this. The slowest takes 47 s on a quiet Mac, and the rest of
+  /// this package's tests, running beside it, can slow a script 5 times over.
+  static let scriptTimeout: Duration = .seconds(300)
 
   /// A script stopped at its timeout, with the last lines it printed: a script reports each check
   /// as it finishes, so its stdout tail names the step it was in.
@@ -88,9 +84,9 @@ struct RepositoryScriptTests {
   @Test(
     "every tests/*_test.mjs script passes with no check silently skipped — catches a workflow regression shipping outside swift test, or a check that passes unrun",
     .enabled(if: onPath("node"), "node is not on PATH"),
-    arguments: discoveredMjsScripts.filter { !loadSensitiveMjsScripts.contains($0) })
+    arguments: discoveredMjsScripts)
   func workflowScript(_ name: String) async throws {
-    let output = try await run("node", "tests/\(name)", timeout: .seconds(60))
+    let output = try await run("node", "tests/\(name)", timeout: Self.scriptTimeout)
     #expect(output.status.isSuccess, "\(output.stdout.text)\n\(output.stderr.text)")
     #expect(output.stdout.text.contains("ok   "), "no test reported")
     let skipped = output.stdout.text.split(separator: "\n", omittingEmptySubsequences: false)
@@ -98,20 +94,6 @@ struct RepositoryScriptTests {
     #expect(
       skipped == nil,
       "a check passed without running instead of failing: \(skipped.map(String.init) ?? "")")
-  }
-
-  @Test(
-    "a load-sensitive tests/*_test.mjs script passes with no check silently skipped — catches a workflow regression shipping outside swift test",
-    .disabled("issue #8: load-sensitive 60 s timeout; re-enable after cleanup"),
-    arguments: discoveredMjsScripts.filter { loadSensitiveMjsScripts.contains($0) })
-  func loadSensitiveWorkflowScript(_ name: String) async throws {
-    let output = try await run("node", "tests/\(name)", timeout: .seconds(60))
-    let skipped = output.stdout.text.split(separator: "\n").first {
-      $0.lowercased().hasPrefix("skip")
-    }
-    #expect(
-      output.status.isSuccess && output.stdout.text.contains("ok   ") && skipped == nil,
-      "\(output.stdout.text)\n\(output.stderr.text)")
   }
 
   @Test(

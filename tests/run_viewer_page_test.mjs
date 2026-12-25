@@ -188,7 +188,7 @@ function startLiveServer(modules = [], script = answers) {
 
 // Resolves once `condition` (an expression over the page) holds, read on every DOM change, or
 // rejects naming it after `ms`. The page's own 1 s poll drives the changes; nothing here sleeps.
-const until = (condition, ms = 6000) => `new Promise((resolve, reject) => {
+const until = (condition, ms = 30_000) => `new Promise((resolve, reject) => {
   const check = () => { const v = (${condition}); if (v) { observer.disconnect(); clearTimeout(timer); resolve(v) } }
   const observer = new MutationObserver(check)
   const timer = setTimeout(() => { observer.disconnect(); reject(new Error(${JSON.stringify('timed out waiting for: ' + condition)})) }, ${ms})
@@ -246,7 +246,7 @@ if (!findChrome()) {
   process.exit(0)
 }
 
-const { page, close } = await launch({ deadlineMs: 45000 })
+const { page, close } = await launch()
 const main = writePage()
 const throwing = writePage("window.runViewer.register('board', { render() { throw new Error('board exploded') }, apply() {} })")
 // A report written while its run was still going: before the first ledger event, with no spec page yet.

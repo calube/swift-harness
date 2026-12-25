@@ -35,7 +35,7 @@ const KEYS = {
  * Starts Chrome and opens one tab. Every command rejects once `deadlineMs` passes, so a hung
  * browser fails the test instead of outliving the script's timeout.
  */
-export async function launch({ deadlineMs = 12000 } = {}) {
+export async function launch({ deadlineMs = 240_000 } = {}) {
   const binary = findChrome()
   if (!binary) throw new Error('no Chrome binary found')
   const profile = mkdtempSync(join(tmpdir(), 'run-viewer-chrome-'))

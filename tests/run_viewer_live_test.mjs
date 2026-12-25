@@ -100,7 +100,7 @@ const tests = {
   },
 
   async 'the live page draws the running run, shows the appended final gate on its next poll, and once the run finishes and its report is written shows the end banner whose link serves the final report — catches a live page that misses a change or never says its run ended'() {
-    const { page, close } = await launch({ deadlineMs: 60000 })
+    const { page, close } = await launch()
     try {
       await page.load(server.url)
       await page.evaluate(until(`document.getElementById('state').textContent === 'running'`))

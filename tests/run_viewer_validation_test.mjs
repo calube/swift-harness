@@ -190,7 +190,7 @@ if (!findChrome()) {
   process.exit(0)
 }
 
-const { page, close } = await launch({ deadlineMs: 45000 })
+const { page, close } = await launch()
 const withRows = writePage(view())
 const withoutRows = writePage(view({ validation: null }))
 const withFlows = writePage(flowView)

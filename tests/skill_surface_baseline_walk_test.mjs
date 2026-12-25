@@ -1,6 +1,6 @@
 // Walks the build skill's start on a plan with a surface through the real binary in a temp
 // repository: one real push gate with a cold SwiftPM build of its package. It has a script of its
-// own, apart from skill_gate_walks_test.mjs, so each cold build gets its own 60s
+// own, apart from skill_gate_walks_test.mjs, so each cold build gets its own
 // repository-script timeout and the two run side by side.
 // Run: node tests/skill_surface_baseline_walk_test.mjs
 // Regression caught: a build halted by the surface it builds on, or a real red waved through as
