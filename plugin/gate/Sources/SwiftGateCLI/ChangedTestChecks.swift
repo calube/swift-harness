@@ -68,12 +68,13 @@ enum ChangedTestChecks {
 
   // MARK: - Selection
 
-  /// Host tests whose declarations intersect lines added since the merge base of HEAD and `base`.
+  /// Host tests added or edited since the merge base of HEAD and `base`.
   static func select(_ environment: Environment, graph: ModuleGraph, base: String) async
     -> Result<Selection, BlockedReason>
   {
     let mergeBase: String
     let added: [AddedLines]
+    let before: [String: String]
     do throws(GitError) {
       guard let found = try await environment.git.mergeBase("HEAD", base) else {
         return .failure(BlockedReason("HEAD and \(base) share no history; pass --base <ref>"))
@@ -83,19 +84,24 @@ enum ChangedTestChecks {
       added = try await environment.git.addedLines(since: mergeBase)
         .filter { $0.path.hasPrefix(prefix) }
         .map { AddedLines(path: String($0.path.dropFirst(prefix.count)), ranges: $0.ranges) }
+      let testFiles = added.map(\.path).filter { isHostTestFile($0, in: graph) }
+      let contents = try await environment.git.contents(
+        of: testFiles.map { prefix + $0 }, at: mergeBase)
+      before = Dictionary(
+        uniqueKeysWithValues: contents.map { (String($0.key.dropFirst(prefix.count)), $0.value) })
     } catch {
       return .failure(BlockedReason("git: \(error)"))
     }
     var byPackage: [String: [ChangedTest]] = [:]
-    for change in added where change.path.hasSuffix(".swift") {
+    for change in added where isHostTestFile(change.path, in: graph) {
       guard let module = graph.module(containingFile: change.path),
-        module.role == .tests(.t1), module.isHostTestable,
         let package = graph.package(of: module),
         let text = try? String(
           contentsOf: environment.root.appending(path: change.path), encoding: .utf8)
       else { continue }
       let unit = SourceUnit(input: SourceInput(path: change.path, text: text), scope: module.scope)
-      let tests = ChangedTestDiscovery.tests(in: unit, target: module.name, added: change, base: nil)
+      let tests = ChangedTestDiscovery.tests(
+        in: unit, target: module.name, added: change, base: before[change.path])
       if !tests.isEmpty { byPackage[package.path, default: []] += tests }
     }
     let packages = byPackage.keys.sorted().map { path in
@@ -114,6 +120,13 @@ enum ChangedTestChecks {
         testDirectories: testModules.map(\.path))
     }
     return .success(Selection(mergeBase: mergeBase, packages: packages))
+  }
+
+  private static func isHostTestFile(_ path: String, in graph: ModuleGraph) -> Bool {
+    guard path.hasSuffix(".swift"), let module = graph.module(containingFile: path) else {
+      return false
+    }
+    return module.role == .tests(.t1) && module.isHostTestable
   }
 
   /// Spec §7.2 rule 6's N for the `ready` tier.

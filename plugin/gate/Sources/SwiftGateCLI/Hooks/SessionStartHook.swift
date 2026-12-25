@@ -76,7 +76,7 @@ enum SessionStartHook {
 
   /// Records the plugin tree this session loaded, for `doctor` to compare later. Only here:
   /// hashing on a per-tool-call hook would spend its budget on every call.
-  /// - Returns: lines for the session context when the record wasn't written or pruned.
+  /// - Returns: lines for the session context when the record wasn't written in full or pruned.
   static func recordSession(
     _ payload: HookPayload, root: URL, environment: [String: String], now: Date = Date()
   ) -> [String] {
@@ -99,18 +99,24 @@ enum SessionStartHook {
       return failed(error.description)
     }
     let pluginURL = URL(filePath: pluginRoot, directoryHint: .isDirectory).standardizedFileURL
-    let tree: PluginTree
+    // `events ingest` needs the record for its transcript path, whatever the tree says.
+    let tree: SessionRecord.Tree
+    var notes: [String] = []
     do throws(PluginTreeError) {
-      tree = try PluginTree.read(root: pluginURL)
+      let read = try PluginTree.read(root: pluginURL)
+      tree = .read(version: read.version, hash: read.hash)
     } catch {
-      return failed(error.description)
+      tree = .unreadable(reason: error.description)
+      notes.append(
+        "Session record written without the plugin's tree, so `swiftgate doctor` can't tell "
+          + "whether the plugin changed after this session started: \(error.description)")
     }
     do throws(SessionRecordError) {
       let record = try SessionRecord(
         sessionId: payload.sessionID, recordedAt: now, pluginRoot: pluginURL.path,
-        pluginVersion: tree.version, treeHash: tree.hash, transcriptPath: payload.transcriptPath)
+        tree: tree, transcriptPath: payload.transcriptPath)
       do throws(SessionRecordStoreError) {
-        return try store.write(record)
+        return try notes + store.write(record)
       } catch {
         return failed(error.description)
       }

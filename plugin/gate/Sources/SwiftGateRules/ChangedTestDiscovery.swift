@@ -2,7 +2,8 @@ import SwiftGateDomain
 import SwiftSyntax
 
 /// Finds the tests a change adds or edits: test functions whose declaration, attributes included,
-/// spans an added line.
+/// spans an added line and isn't in the base word for word. Added lines alone don't prove an edit:
+/// when a new test ends like the one above it, git starts the hunk inside the older test.
 public enum ChangedTestDiscovery {
   /// - Parameters:
   ///   - target: the test target (module) `unit` belongs to.
@@ -10,9 +11,15 @@ public enum ChangedTestDiscovery {
   public static func tests(
     in unit: SourceUnit, target: String, added: AddedLines, base: String?
   ) -> [ChangedTest] {
-    TestFunction.all(in: unit).compactMap { test in
+    let touched = TestFunction.all(in: unit).filter { test in
       let lines = unit.lines(of: test.decl)
-      guard added.ranges.contains(where: { $0.overlaps(lines) }) else { return nil }
+      return added.ranges.contains { $0.overlaps(lines) }
+    }
+    guard !touched.isEmpty else { return [] }
+    let unchanged = base.map { declarations(in: $0, path: unit.path) } ?? []
+    return touched.compactMap { test in
+      guard !unchanged.contains(Declaration(test)) else { return nil }
+      let lines = unit.lines(of: test.decl)
       switch test.framework {
       case .swiftTesting:
         return ChangedTest(
@@ -28,6 +35,23 @@ public enum ChangedTestDiscovery {
           lastLine: lines.upperBound)
       }
     }
+  }
+
+  /// A test as its file writes it: where it's declared and its text, attributes included. The same
+  /// text in another suite is another test.
+  private struct Declaration: Hashable {
+    let suites: [String]
+    let text: String
+
+    init(_ test: TestFunction) {
+      suites = suitePath(of: test.decl)
+      text = test.decl.trimmedDescription
+    }
+  }
+
+  private static func declarations(in text: String, path: String) -> Set<Declaration> {
+    let unit = SourceUnit(input: SourceInput(path: path, text: text), scope: nil)
+    return Set(TestFunction.all(in: unit).map(Declaration.init))
   }
 
   /// Whether `unit` declares at least 1 test: a file emptied to its imports holds none, so no run

@@ -82,7 +82,7 @@ public struct SessionRecord: Sendable, Equatable {
   private static let dateStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
   /// Pretty-printed JSON with sorted keys and a trailing newline; `transcriptPath` is left out
-  /// when `nil`.
+  /// when `nil`, and `treeError` replaces `pluginVersion` and `treeHash` for an unreadable tree.
   public func encoded() throws(SessionRecordError) -> Data {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -114,8 +114,7 @@ public struct SessionRecord: Sendable, Equatable {
     }
     return try SessionRecord(
       sessionId: wire.sessionId, recordedAt: recordedAt, pluginRoot: wire.pluginRoot,
-      pluginVersion: wire.pluginVersion, treeHash: wire.treeHash,
-      transcriptPath: wire.transcriptPath)
+      tree: try wire.tree(), transcriptPath: wire.transcriptPath)
   }
 
   private struct Wire: Codable {
@@ -123,13 +122,14 @@ public struct SessionRecord: Sendable, Equatable {
     let sessionId: String
     let recordedAt: String
     let pluginRoot: String
-    let pluginVersion: String
-    let treeHash: String
+    let pluginVersion: String?
+    let treeHash: String?
+    let treeError: String?
     let transcriptPath: String?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
       case schemaVersion, sessionId, recordedAt, pluginRoot, pluginVersion, treeHash
-      case transcriptPath
+      case treeError, transcriptPath
 
       static let names = Set(allCases.map(\.rawValue))
     }
@@ -139,9 +139,26 @@ public struct SessionRecord: Sendable, Equatable {
       sessionId = record.sessionId
       recordedAt = record.recordedAt.formatted(SessionRecord.dateStyle)
       pluginRoot = record.pluginRoot
-      pluginVersion = record.pluginVersion ?? ""
-      treeHash = record.treeHash ?? ""
+      switch record.tree {
+      case .read(let version, let hash):
+        pluginVersion = version
+        treeHash = hash
+        treeError = nil
+      case .unreadable(let reason):
+        pluginVersion = nil
+        treeHash = nil
+        treeError = reason
+      }
       transcriptPath = record.transcriptPath
+    }
+
+    func tree() throws(SessionRecordError) -> Tree {
+      switch (pluginVersion, treeHash, treeError) {
+      case (let version?, let hash?, nil): return .read(version: version, hash: hash)
+      case (nil, nil, let reason?): return .unreadable(reason: reason)
+      default:
+        throw .malformed("it needs either pluginVersion and treeHash, or treeError alone")
+      }
     }
 
     /// The version is checked before any other field, so a newer record names its version
@@ -155,8 +172,9 @@ public struct SessionRecord: Sendable, Equatable {
       sessionId = try container.decode(String.self, forKey: .sessionId)
       recordedAt = try container.decode(String.self, forKey: .recordedAt)
       pluginRoot = try container.decode(String.self, forKey: .pluginRoot)
-      pluginVersion = try container.decode(String.self, forKey: .pluginVersion)
-      treeHash = try container.decode(String.self, forKey: .treeHash)
+      pluginVersion = try container.decodeIfPresent(String.self, forKey: .pluginVersion)
+      treeHash = try container.decodeIfPresent(String.self, forKey: .treeHash)
+      treeError = try container.decodeIfPresent(String.self, forKey: .treeError)
       transcriptPath = try container.decodeIfPresent(String.self, forKey: .transcriptPath)
     }
   }

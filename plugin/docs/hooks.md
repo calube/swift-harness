@@ -236,14 +236,18 @@ was. It writes `sessions/<session id>.json` with these keys:
 | `sessionId` | the session id |
 | `recordedAt` | when the hook wrote it |
 | `pluginRoot` | `CLAUDE_PLUGIN_ROOT` |
-| `pluginVersion` | the plugin's version |
-| `treeHash` | a SHA-256 over the plugin version and each file's path and bytes under `skills/`, `agents/` and `workflows/` |
+| `pluginVersion` | the plugin's version; absent beside `treeError` |
+| `treeHash` | a SHA-256 over the plugin version and each file's path and bytes under `skills/`, `agents/` and `workflows/`; absent beside `treeError` |
+| `treeError` | only when the hook couldn't read the plugin: why |
 | `transcriptPath` | optional: the session's transcript |
 
 `swiftgate doctor` recomputes `treeHash` at `pluginRoot` to spot a session running stale prompts.
 Reading fails on an unknown key or version. The hook writes only a session id that is a safe file
 name, by atomic rename, and keeps the newest 20 records. A compacted session keeps its start
 record. A failed write becomes a `Session record not written` line in the session context.
+
+A hook that can't read the plugin, such as an older binary run during a rebuild, still writes the
+record, so `events ingest` finds the transcript.
 
 ## First run
 

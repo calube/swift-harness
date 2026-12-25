@@ -441,7 +441,16 @@ public enum Doctor {
       return check.findings
     }
     let record = recorded.record
-    guard case .read(let loadedVersion, let loadedHash) = record.tree else {
+    let loadedVersion: String
+    let loadedHash: String
+    switch record.tree {
+    case .read(let version, let hash): (loadedVersion, loadedHash) = (version, hash)
+    case .unreadable(let reason):
+      check.warn(
+        sessionRecordRuleID, .nit,
+        "session \(record.sessionId) started while the plugin at \(record.pluginRoot) couldn't "
+          + "be read (\(reason)), so doctor can't tell whether the plugin changed since; a fresh "
+          + "session records it")
       return check.findings
     }
     let root = record.pluginRoot

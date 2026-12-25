@@ -53,14 +53,14 @@ public enum ChangedTestIDs {
   /// `swiftpm` goes through ``swift(_:)``, and `xcode` and `command` run their whole `test`.
   ///
   /// `node` and `python` select by file, relative to `areaRoot`; `go` and `cargo` by the test
-  /// functions whose declaration spans an added line; `jvm` by the class each file declares.
+  /// functions whose declaration spans an added line and isn't in the base word for word; `jvm` by the class each file declares.
   public static func ids(kind: AreaKind, areaRoot: String, files: [ChangedTestFile])
     -> [AreaTestID]?
   {
     switch kind {
     case .node, .python: Self.files(areaRoot: areaRoot, files: files)
-    case .go: files.flatMap(goTests)
-    case .cargo: files.flatMap(cargoTests)
+    case .go: files.flatMap { changed(in: $0, reading: goTests) }
+    case .cargo: files.flatMap { changed(in: $0, reading: cargoTests) }
     case .jvm: files.compactMap(jvmClass)
     case .swiftpm, .xcode, .command: nil
     }
@@ -123,26 +123,51 @@ public enum ChangedTestIDs {
 
   // MARK: - Per-kind readers
 
+  /// 1 test function as its file writes it.
+  private struct TestDeclaration {
+    let name: String
+    let line: Int
+    let lastLine: Int
+    let text: String
+
+    /// - Parameter range: 0-based indices into `lines`.
+    init(name: String, lines range: ClosedRange<Int>, of lines: [String]) {
+      self.name = name
+      line = range.lowerBound + 1
+      lastLine = range.upperBound + 1
+      text = lines[range].joined(separator: "\n")
+    }
+  }
+
+  /// The tests `file`'s change adds or edits. Git can start an added hunk inside the test above a
+  /// new one, so a test whose text the base already holds isn't changed.
+  private static func changed(in file: ChangedTestFile, reading: (String) -> [TestDeclaration])
+    -> [AreaTestID]
+  {
+    let unchanged = Set((file.base.map(reading) ?? []).map(\.text))
+    return reading(file.content)
+      .filter { spans(file.added, $0.line...$0.lastLine) && !unchanged.contains($0.text) }
+      .map { AreaTestID(name: $0.name, selector: $0.name, file: file.path, line: $0.line) }
+  }
+
   /// `func TestX(t *testing.T)` declarations; gofmt closes each at a `}` in column 1.
-  private static func goTests(_ file: ChangedTestFile) -> [AreaTestID] {
-    let lines = numberedLines(file.content)
-    var ids: [AreaTestID] = []
+  private static func goTests(in content: String) -> [TestDeclaration] {
+    let lines = numberedLines(content)
+    var tests: [TestDeclaration] = []
     for (index, line) in lines.enumerated() {
       guard line.hasPrefix("func Test"), line.contains("*testing.T)"),
         let name = identifier(after: "func ", in: line), name != "TestMain"
       else { continue }
       let end = lines[index...].firstIndex { $0 == "}" } ?? lines.count - 1
-      if spans(file.added, index + 1...end + 1) {
-        ids.append(AreaTestID(name: name, selector: name, file: file.path, line: index + 1))
-      }
+      tests.append(TestDeclaration(name: name, lines: index...end, of: lines))
     }
-    return ids
+    return tests
   }
 
   /// A `#[…test…]` attribute, then the `fn` it marks, through the brace that closes the body.
-  private static func cargoTests(_ file: ChangedTestFile) -> [AreaTestID] {
-    let lines = numberedLines(file.content)
-    var ids: [AreaTestID] = []
+  private static func cargoTests(in content: String) -> [TestDeclaration] {
+    let lines = numberedLines(content)
+    var tests: [TestDeclaration] = []
     var index = 0
     while index < lines.count {
       let attribute = lines[index].trimmingCharacters(in: .whitespaces)
@@ -174,12 +199,10 @@ public enum ChangedTestIDs {
         end = declaration + offset
         if opened && depth <= 0 { break }
       }
-      if spans(file.added, index + 1...end + 1) {
-        ids.append(AreaTestID(name: name, selector: name, file: file.path, line: index + 1))
-      }
+      tests.append(TestDeclaration(name: name, lines: index...end, of: lines))
       index = end + 1
     }
-    return ids
+    return tests
   }
 
   /// The file's class, qualified by its `package` line, or else by its directory under a

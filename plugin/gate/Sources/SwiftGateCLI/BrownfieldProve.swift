@@ -186,6 +186,7 @@ enum BrownfieldProve {
     let mergeBase: String
     let changed: [String]
     let added: [AddedLines]
+    let before: [String: String]
     do throws(GitError) {
       guard let found = try await git.mergeBase("HEAD", base) else {
         return unbuilt(
@@ -194,6 +195,10 @@ enum BrownfieldProve {
       mergeBase = found
       changed = try await git.changedFiles(since: mergeBase)
       added = try await git.addedLines(since: mergeBase)
+      before = try await git.contents(
+        of: added.map(\.path).filter { path in
+          config.areas.contains { ChangedTestIDs.isTestFile(path, of: $0) }
+        }, at: mergeBase)
     } catch {
       return unbuilt(blocked("git: \(error)"))
     }
@@ -210,7 +215,9 @@ enum BrownfieldProve {
             with: blocked("can't read \(change.path)", file: change.path))
           continue
         }
-        files.append(ChangedTestFile(path: change.path, content: content, added: change))
+        files.append(
+          ChangedTestFile(
+            path: change.path, content: content, added: change, base: before[change.path]))
       }
       guard !files.isEmpty else { continue }
       switch plan(area, files: files) {

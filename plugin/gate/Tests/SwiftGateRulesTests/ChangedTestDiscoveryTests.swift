@@ -71,6 +71,54 @@ struct ChangedTestDiscoveryTests {
   }
 
   @Test(
+    "a test the base holds word for word isn't changed though an added line falls inside it, while an edited one, a new one and the same text in another suite are — catches prove failing a test nobody touched because git started the next test's hunk inside it"
+  )
+  func hunkStartingInsideAnUntouchedTest() {
+    let kept = """
+        @Test func kept() {
+          #expect(double(1) == 2)
+        }
+      """
+    let base = """
+      import Testing
+
+      @Suite struct Numbers {
+      \(kept)
+
+        @Test func edited() { #expect(double(2) == 4) }
+      }
+      """
+    let head = """
+      import Testing
+
+      @Suite struct Numbers {
+      \(kept)
+
+        @Test func added() {
+          #expect(double(1) == 2)
+        }
+
+        @Test func edited() { #expect(double(2) == 5) }
+      }
+
+      @Suite struct Others {
+      \(kept)
+      }
+      """
+    let unit = SourceUnit(
+      input: SourceInput(path: "Tests/LibTests/T.swift", text: head), scope: nil)
+
+    let found = ChangedTestDiscovery.tests(
+      in: unit, target: "LibTests",
+      added: AddedLines(path: unit.path, ranges: [5...8, 12...19]), base: base)
+
+    #expect(
+      found.map(\.id) == [
+        "LibTests.Numbers/added()", "LibTests.Numbers/edited()", "LibTests.Others/kept()",
+      ])
+  }
+
+  @Test(
     "a change outside every test selects nothing — catches helper edits proving unrelated tests")
   func noTestTouched() {
     #expect(discover([17...17, 1...3]).isEmpty)

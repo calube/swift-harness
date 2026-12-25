@@ -197,6 +197,8 @@ enum BrownfieldSliceCheck {
     let added: [AddedLines]
     /// Changed paths the merge base doesn't hold.
     let new: Set<String>
+    /// Each other changed path's text at the merge base.
+    let before: [String: String]
   }
 
   private static func steps(
@@ -238,7 +240,7 @@ enum BrownfieldSliceCheck {
       let atBase = try await git.contents(of: changed, at: mergeBase)
       change = Change(
         mergeBase: mergeBase, tree: try await dependencies.tree(mergeBase), added: added,
-        new: Set(changed).subtracting(atBase.keys))
+        new: Set(changed).subtracting(atBase.keys), before: atBase)
     } catch {
       return blocked("can't read the merge base \(mergeBase): \(error)")
     }
@@ -726,7 +728,9 @@ enum BrownfieldSliceCheck {
         result.blocked = true
         continue
       }
-      files.append(ChangedTestFile(path: added.path, content: content, added: added))
+      files.append(
+        ChangedTestFile(
+          path: added.path, content: content, added: added, base: change.before[added.path]))
     }
     guard !files.isEmpty else { return result }
     let (waits, lintMilliseconds) = await GateRun.timed { ChangedTestWaits.findings(files) }

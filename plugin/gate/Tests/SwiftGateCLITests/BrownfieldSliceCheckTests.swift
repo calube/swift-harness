@@ -57,6 +57,8 @@ struct BrownfieldSliceCheckTests {
     let added: [ClosedRange<Int>]
     /// The file exists at the merge base.
     var existed = true
+    /// Its text there.
+    var before = ""
   }
 
   private static func run(
@@ -76,7 +78,7 @@ struct BrownfieldSliceCheckTests {
       changed: changes.map(\.path), mergeBase: "base0",
       addedSince: changes.map { AddedLines(path: $0.path, ranges: $0.added) },
       contentsAtRef: Dictionary(
-        uniqueKeysWithValues: changes.filter(\.existed).map { ($0.path, "") }))
+        uniqueKeysWithValues: changes.filter(\.existed).map { ($0.path, $0.before) }))
     let scratch = FakeScratchWorktrees(root: clone.scratch)
     var texts = files
     for change in changes { texts[change.path] = change.text }
@@ -190,6 +192,30 @@ struct BrownfieldSliceCheckTests {
     #expect(parts.findings.contains { $0.ruleID == BrownfieldRuleID.baselineSummary.rawValue })
     #expect(context.steps.steps.contains { $0.step == .baseline })
     #expect(context.steps.steps.contains { $0.step == .areaTest && $0.area == "api" })
+  }
+
+  @Test(
+    "slice runs only the tests the change writes, not the one above them whose last lines an added hunk starts in — catches slice running and proving a test nobody edited"
+  )
+  func untouchedTestIsNotRun() async throws {
+    let clone = try Clone()
+    defer { try? FileManager.default.removeItem(at: clone.base) }
+    let runner = FakeAreaCommandRunner { _ in .passed }
+    let kept = "func TestKept(t *testing.T) {\n\tcheck(t)\n}\n"
+
+    _ = try await Self.run(
+      clone, areas: [Self.area("api", kind: .go, testFiles: "check {tests}")],
+      changes: [
+        Change(path: "api/load.go", text: "package api\n", added: [1...1]),
+        Change(
+          path: "api/tests/load_test.go",
+          text: kept + "func TestAdded(t *testing.T) {\n\tcheck(t)\n}\n", added: [3...5],
+          before: kept),
+      ],
+      runner: runner, warm: ["api": 1000])
+
+    let commands = runner.requests.filter { $0.step == .testFiles }.map(\.command)
+    #expect(Set(commands) == ["check '^(TestAdded)$'"])
   }
 
   @Test(

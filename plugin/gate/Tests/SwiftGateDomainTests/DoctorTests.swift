@@ -393,6 +393,29 @@ struct DoctorPluginSessionTests {
   }
 
   @Test(
+    "a record written while the plugin couldn't be read is a doctor.session-record nit naming the session and why, whatever the tree holds now — catches a record with nothing to compare passing as unchanged, or gating as changed"
+  )
+  func unreadTreeIsANote() throws {
+    let unread = try SessionRecord(
+      sessionId: "session-a", recordedAt: Date(timeIntervalSince1970: 1_000),
+      pluginRoot: "/plugins/harness", tree: .unreadable(reason: "no string version"),
+      transcriptPath: nil)
+    for current in [
+      PluginTreeState.tree(version: "0.2.0", hash: Self.changedHash), .rootMissing,
+    ] {
+      let result = try evaluate(
+        facts(recorded: RecordedPluginSession(record: unread, current: current)))
+      let finding = try #require(sessionFindings(result).first)
+      #expect(sessionFindings(result).count == 1)
+      #expect(finding.ruleID == Doctor.sessionRecordRuleID)
+      #expect(finding.severity == .nit)
+      #expect(finding.message.contains("session-a"))
+      #expect(finding.message.contains("no string version"))
+      #expect(result.verdict == .green)
+    }
+  }
+
+  @Test(
     "a plugin root that no longer exists, or a tree there that can't be hashed, is a major doctor.plugin-changed naming the root — catches a moved plugin passing as unchanged"
   )
   func missingOrUnreadableRootFails() throws {
