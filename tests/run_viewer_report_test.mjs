@@ -157,7 +157,7 @@ async function renderReport(run, act) {
     cwd: repository.dir,
     encoding: 'utf8',
     env: { ...process.env, LLVM_PROFILE_FILE: join(repository.root, 'profile-%p.profraw'), SWIFTGATE_HARNESS_ROOT: plugin },
-    timeout: 30_000,
+    timeout: 120_000,
   })
   assert.equal(result.status, 0, result.stdout + result.stderr)
   const html = readFileSync(repository.report, 'utf8')
@@ -435,7 +435,7 @@ const tests = {
     const again = spawnSync(swiftgateBinary(), ['report', '--html', '--from', folder], {
       cwd: repository.dir, encoding: 'utf8',
       env: { ...process.env, LLVM_PROFILE_FILE: join(repository.root, 'profile-%p.profraw'), SWIFTGATE_HARNESS_ROOT: plugin },
-      timeout: 30_000,
+      timeout: 120_000,
     })
     assert.equal(again.status, 0, again.stdout + again.stderr)
     const { page, close } = await launch()

@@ -800,7 +800,7 @@ struct SessionStartRecordTests {
   }
 
   @Test(
-    "an unwritable records directory, a missing CLAUDE_PLUGIN_ROOT or a plugin with no manifest puts a line naming why in the session context, and the session still starts — catches a record silently not written",
+    "an unwritable records directory, a missing CLAUDE_PLUGIN_ROOT or a plugin with no manifest puts a line naming why in the session context, and the session still starts; a plugin that can't be read still gets a record with its transcript path — catches a record silently not written, or events ingest finding no session after a hook older than the plugin ran",
     arguments: ["unwritable", "no plugin root", "no manifest"])
   func failureIsANote(problem: String) async throws {
     let plugin = try CopiedPlugin()
@@ -829,8 +829,15 @@ struct SessionStartRecordTests {
     let (result, _) = try await harness.run(.sessionStart, "session-start")
 
     let context = try Self.context(harness, result)
-    let line = context.split(separator: "\n").first { $0.contains(Self.notWritten) }
+    let unread = problem == "no manifest"
+    let line = context.split(separator: "\n").first {
+      $0.contains(unread ? "Session record written without the plugin's tree" : Self.notWritten)
+    }
     #expect(line?.contains(reason) == true, "\(context)")
+    let record = try Self.store(harness).record(sessionID: Self.sessionID)
+    #expect(
+      record?.transcriptPath
+        == (unread ? "/HOME/.claude/projects/-REPO/\(Self.sessionID).jsonl" : nil))
     #expect(context.contains("Session id: \(Self.sessionID)"))
     #expect(result.exitCode == 0)
   }

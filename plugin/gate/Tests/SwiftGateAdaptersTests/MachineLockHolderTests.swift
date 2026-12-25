@@ -181,7 +181,7 @@ struct MachineLockHolderTests {
         group.addTask {
           try await holder.holding(for: "xcodebuild", as: .exclusive) { testing.raise() }
         }
-        while notes.all.isEmpty, !testing.isRaised { await Task.yield() }
+        #expect(await notes.appended.stream.receivedBeforeTimeout())
         #expect(!testing.isRaised)
       }
       try await group.waitForAll()

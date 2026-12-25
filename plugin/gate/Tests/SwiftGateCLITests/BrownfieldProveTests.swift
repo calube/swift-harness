@@ -76,8 +76,10 @@ struct BrownfieldProveTests {
   }
 
   /// `main` holds `src/lib.txt` = `old`; the checked-out `task` branch changes it to `new` and
-  /// commits `tests`.
-  private static func clone(tests: [String: String]) async throws -> Clone {
+  /// commits `tests`. `main` also holds `before`.
+  private static func clone(tests: [String: String], before: [String: String] = [:])
+    async throws -> Clone
+  {
     let base = TestTemporaryDirectory.root.appending(
       path: "swiftgate-brownfield-prove-\(UUID().uuidString)", directoryHint: .isDirectory
     )
@@ -85,7 +87,8 @@ struct BrownfieldProveTests {
     let root = base.appending(path: "repo", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     try await git("init", "-q", "-b", "main", in: root)
-    try write(["src/lib.txt": "old\n", "tests/existing.test": "always\n"], in: root)
+    try write(
+      ["src/lib.txt": "old\n", "tests/existing.test": "always\n"].merging(before) { $1 }, in: root)
     try await git("add", "-A", in: root)
     try await git("commit", "-q", "-m", "base", in: root)
     try await git("checkout", "-q", "-b", "task", in: root)
@@ -211,6 +214,47 @@ struct BrownfieldProveTests {
 }
 
 extension BrownfieldProveTests {
+  @Test(
+    "a new test ending like the one above it is proven alone, from git's own diff — catches prove running and failing the older test, inside which git starts the added hunk"
+  )
+  func hunkStartingInsideAnUntouchedTest() async throws {
+    let path = "tests/FeatureTests/LoadTests.swift"
+    let opening = "import Testing\n\n@Suite struct LoadTests {\n"
+    // Git starts a hunk after a blank line when it can, and here the only one is in the ending.
+    let ending = "    let loaded = load()\n\n    #expect(loaded == 1)\n  }\n"
+    let kept = "  @Test func kept() {\n" + ending
+    let clone = try await Self.clone(
+      tests: [path: opening + kept + "  @Test func added() {\n" + ending + "}\n"],
+      before: [path: opening + kept + "}\n"])
+    defer { try? FileManager.default.removeItem(at: clone.base) }
+    let process = LiveProcessRunner(baseEnvironment: Self.environment)
+    let proofs = ProveResultCollector()
+
+    _ = await BrownfieldProve.run(
+      root: clone.root, base: "main",
+      config: BrownfieldConfig(
+        brownfield: BrownfieldSettings(
+          discoveredAt: "0", sliceBudgetSeconds: 30, timeBudgetMinutes: 0, sensitive: []),
+        areas: [
+          BrownfieldArea(
+            name: "Feature", root: ".", language: .swift, kind: .swiftpm, test: "swift test",
+            testFiles: "swift test --filter {tests}", lint: nil, build: nil, e2e: nil,
+            testGlobs: ["tests/**"], packs: [], xcode: nil)
+        ],
+        allow: [], buildPresets: [:]),
+      junitDirectory: clone.base.appending(path: "junit"), proofs: proofs,
+      dependencies: BrownfieldProve.Dependencies(
+        git: LiveGit(runner: process, repositoryRoot: clone.root.path),
+        scratch: LiveScratchWorktrees(
+          runner: process, repositoryRoot: clone.root.path,
+          directory: clone.base.appending(path: "scratch")),
+        runner: FakeAreaCommandRunner { _ in
+          .failed(exit: 1, tail: "1 failed", junit: nil)
+        }, deadline: .seconds(60)))
+
+    #expect(proofs.results.map(\.test) == ["FeatureTests.LoadTests/added()"])
+  }
+
   @Test(
     "each changed test prove ran is handed over with its outcome and the merge base it reverted to — catches a brownfield run whose proof table stays empty"
   )

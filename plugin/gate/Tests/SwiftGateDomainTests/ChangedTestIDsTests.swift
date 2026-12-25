@@ -134,6 +134,33 @@ struct ChangedTestIDsTests {
   }
 
   @Test(
+    "a go or cargo test the base holds word for word takes no id though an added line falls inside it, while an edited one does — catches prove failing a test nobody touched because git started the next test's hunk inside it",
+    arguments: [
+      (
+        AreaKind.go, "load_test.go",
+        "func TestKept(t *testing.T) {\n\tcheck(t)\n}\n",
+        "func TestEdited(t *testing.T) {\n\tcheck(t, 1)\n}\n",
+        "func TestAdded(t *testing.T) {\n\tcheck(t)\n}\n", ["TestAdded", "TestEdited"]
+      ),
+      (
+        AreaKind.cargo, "tests/load.rs", "#[test]\nfn kept() {\n  check();\n}\n",
+        "#[test]\nfn edited() {\n  check(1);\n}\n", "#[test]\nfn added() {\n  check();\n}\n",
+        ["added", "edited"]
+      ),
+    ])
+  func untouchedTestTakesNoID(
+    kind: AreaKind, path: String, kept: String, edited: String, added: String, expected: [String]
+  ) {
+    let head = kept + added + edited.replacingOccurrences(of: "1)", with: "2)")
+    let lines = head.split(separator: "\n").count
+    let file = ChangedTestFile(
+      path: path, content: head,
+      added: AddedLines(path: path, ranges: [2...lines]), base: kept + edited)
+
+    #expect(ChangedTestIDs.ids(kind: kind, areaRoot: ".", files: [file])?.map(\.name) == expected)
+  }
+
+  @Test(
     "xcode and command areas take no ids, so prove runs their whole test — catches a kind given a selector its runner doesn't accept"
   )
   func kindsWithoutIDs() {

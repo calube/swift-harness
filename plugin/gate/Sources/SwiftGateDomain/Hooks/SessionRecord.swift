@@ -2,7 +2,7 @@ import Foundation
 
 /// What SessionStart saw of the plugin a session loaded. Claude Code reads skills and agent
 /// prompts once, when a session starts, so a later plugin change reaches only new sessions;
-/// `swiftgate doctor` compares `treeHash` with the tree at `pluginRoot` as it is now.
+/// `swiftgate doctor` compares `tree` with the tree at `pluginRoot` as it is now.
 public struct SessionRecord: Sendable, Equatable {
   public static let schemaVersion = 1
 
@@ -10,24 +10,49 @@ public struct SessionRecord: Sendable, Equatable {
   public let recordedAt: Date
   /// `CLAUDE_PLUGIN_ROOT`: the directory the session loaded its prompts from.
   public let pluginRoot: String
-  /// `version` in the plugin's `.claude-plugin/plugin.json`.
-  public let pluginVersion: String
-  /// Lowercase hex SHA-256 over the plugin version and the prompt trees.
-  public let treeHash: String
+  public let tree: Tree
   /// The hook input's `transcript_path`; `nil` when Claude Code sent none.
   public let transcriptPath: String?
+
+  /// What SessionStart read under `pluginRoot`.
+  public enum Tree: Sendable, Equatable {
+    /// `version` is the one in the plugin's `.claude-plugin/plugin.json`; `hash` is a lowercase
+    /// hex SHA-256 over that version and the prompt trees.
+    case read(version: String, hash: String)
+    /// The tree couldn't be read, so nothing can tell whether it changed since.
+    case unreadable(reason: String)
+  }
+
+  /// The plugin's version; `nil` when the tree couldn't be read.
+  public var pluginVersion: String? {
+    if case .read(let version, _) = tree { version } else { nil }
+  }
+
+  /// The tree's hash; `nil` when the tree couldn't be read.
+  public var treeHash: String? {
+    if case .read(_, let hash) = tree { hash } else { nil }
+  }
 
   public init(
     sessionId: String, recordedAt: Date, pluginRoot: String, pluginVersion: String,
     treeHash: String, transcriptPath: String?
   ) throws(SessionRecordError) {
+    try self.init(
+      sessionId: sessionId, recordedAt: recordedAt, pluginRoot: pluginRoot,
+      tree: .read(version: pluginVersion, hash: treeHash), transcriptPath: transcriptPath)
+  }
+
+  public init(
+    sessionId: String, recordedAt: Date, pluginRoot: String, tree: Tree, transcriptPath: String?
+  ) throws(SessionRecordError) {
     guard Self.isSafeSessionID(sessionId) else { throw .unsafeSessionID(sessionId) }
-    guard Self.isTreeHash(treeHash) else { throw .malformed("treeHash \"\(treeHash)\"") }
+    if case .read(_, let hash) = tree, !Self.isTreeHash(hash) {
+      throw .malformed("treeHash \"\(hash)\"")
+    }
     self.sessionId = sessionId
     self.recordedAt = recordedAt
     self.pluginRoot = pluginRoot
-    self.pluginVersion = pluginVersion
-    self.treeHash = treeHash
+    self.tree = tree
     self.transcriptPath = transcriptPath
   }
 
@@ -57,7 +82,7 @@ public struct SessionRecord: Sendable, Equatable {
   private static let dateStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
   /// Pretty-printed JSON with sorted keys and a trailing newline; `transcriptPath` is left out
-  /// when `nil`.
+  /// when `nil`, and `treeError` replaces `pluginVersion` and `treeHash` for an unreadable tree.
   public func encoded() throws(SessionRecordError) -> Data {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -89,8 +114,7 @@ public struct SessionRecord: Sendable, Equatable {
     }
     return try SessionRecord(
       sessionId: wire.sessionId, recordedAt: recordedAt, pluginRoot: wire.pluginRoot,
-      pluginVersion: wire.pluginVersion, treeHash: wire.treeHash,
-      transcriptPath: wire.transcriptPath)
+      tree: try wire.tree(), transcriptPath: wire.transcriptPath)
   }
 
   private struct Wire: Codable {
@@ -98,13 +122,14 @@ public struct SessionRecord: Sendable, Equatable {
     let sessionId: String
     let recordedAt: String
     let pluginRoot: String
-    let pluginVersion: String
-    let treeHash: String
+    let pluginVersion: String?
+    let treeHash: String?
+    let treeError: String?
     let transcriptPath: String?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
       case schemaVersion, sessionId, recordedAt, pluginRoot, pluginVersion, treeHash
-      case transcriptPath
+      case treeError, transcriptPath
 
       static let names = Set(allCases.map(\.rawValue))
     }
@@ -114,9 +139,26 @@ public struct SessionRecord: Sendable, Equatable {
       sessionId = record.sessionId
       recordedAt = record.recordedAt.formatted(SessionRecord.dateStyle)
       pluginRoot = record.pluginRoot
-      pluginVersion = record.pluginVersion
-      treeHash = record.treeHash
+      switch record.tree {
+      case .read(let version, let hash):
+        pluginVersion = version
+        treeHash = hash
+        treeError = nil
+      case .unreadable(let reason):
+        pluginVersion = nil
+        treeHash = nil
+        treeError = reason
+      }
       transcriptPath = record.transcriptPath
+    }
+
+    func tree() throws(SessionRecordError) -> Tree {
+      switch (pluginVersion, treeHash, treeError) {
+      case (let version?, let hash?, nil): return .read(version: version, hash: hash)
+      case (nil, nil, let reason?): return .unreadable(reason: reason)
+      default:
+        throw .malformed("it needs either pluginVersion and treeHash, or treeError alone")
+      }
     }
 
     /// The version is checked before any other field, so a newer record names its version
@@ -130,8 +172,9 @@ public struct SessionRecord: Sendable, Equatable {
       sessionId = try container.decode(String.self, forKey: .sessionId)
       recordedAt = try container.decode(String.self, forKey: .recordedAt)
       pluginRoot = try container.decode(String.self, forKey: .pluginRoot)
-      pluginVersion = try container.decode(String.self, forKey: .pluginVersion)
-      treeHash = try container.decode(String.self, forKey: .treeHash)
+      pluginVersion = try container.decodeIfPresent(String.self, forKey: .pluginVersion)
+      treeHash = try container.decodeIfPresent(String.self, forKey: .treeHash)
+      treeError = try container.decodeIfPresent(String.self, forKey: .treeError)
       transcriptPath = try container.decodeIfPresent(String.self, forKey: .transcriptPath)
     }
   }

@@ -43,6 +43,32 @@ struct SessionRecordTests {
   }
 
   @Test(
+    "a record whose plugin tree couldn't be read keeps the reason and the transcript path in place of a version and hash, and one claiming both is refused — catches a session with no record because its plugin changed shape"
+  )
+  func unreadableTree() throws {
+    let record = try SessionRecord(
+      sessionId: "session-a", recordedAt: Date(timeIntervalSince1970: 1_790_000_000),
+      pluginRoot: "/plugins/swift-harness", tree: .unreadable(reason: "no string version"),
+      transcriptPath: "/t/x.jsonl")
+    let data = try record.encoded()
+
+    #expect((try? SessionRecord.decode(data)) == record)
+    let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(
+      Set(object.keys) == [
+        "schemaVersion", "sessionId", "recordedAt", "pluginRoot", "treeError", "transcriptPath",
+      ])
+    for dropped in ["treeHash", "pluginVersion", nil] {
+      let mixed = try Self.json {
+        $0["treeError"] = "no string version"
+        if let dropped { $0[dropped] = nil }
+      }
+      let error = #expect(throws: SessionRecordError.self) { try SessionRecord.decode(mixed) }
+      #expect(error?.description.contains("treeError alone") == true, "\(dropped ?? "neither")")
+    }
+  }
+
+  @Test(
     "an unknown key fails decoding naming the key — catches a closed record silently accepting fields it doesn't understand"
   )
   func unknownKeyFails() throws {

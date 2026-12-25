@@ -1,7 +1,7 @@
 // Walks the build skill's green-main and merge gate lines through the real binary in temp
 // repositories; one of their push gates makes a cold SwiftPM build of its package. Each script
 // holds at most one cold build (the other is skill_surface_baseline_walk_test.mjs): it is the step
-// a loaded machine slows most, two in one script overran its 60s repository-script timeout at a
+// a loaded machine slows most, two in one script overran its repository-script timeout at a
 // load average near 120 on 16 cores, and separate scripts get separate timeouts and run side by
 // side.
 // Run: node tests/skill_gate_walks_test.mjs

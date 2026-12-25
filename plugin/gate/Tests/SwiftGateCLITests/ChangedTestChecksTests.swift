@@ -19,7 +19,9 @@ struct ChangedTestChecksTests {
     let repository: ProbeRepository
     let git: FakeGit
 
-    init(sourceChanged: Bool = true, ancestors: Set<String> = []) throws {
+    init(
+      sourceChanged: Bool = true, ancestors: Set<String> = [], before: String? = nil
+    ) throws {
       repository = try ProbeRepository()
       try repository.write(
         ChangedTestChecksTests.testFile,
@@ -32,6 +34,7 @@ struct ChangedTestChecksTests {
           + (sourceChanged ? [ChangedTestChecksTests.sourceFile] : []),
         mergeBase: "base",
         addedSince: [AddedLines(path: ChangedTestChecksTests.testFile, ranges: [1...15])],
+        contentsAtRef: before.map { [ChangedTestChecksTests.testFile: $0] } ?? [:],
         ancestors: ancestors)
     }
 
@@ -100,6 +103,31 @@ struct ChangedTestChecksTests {
       judgement.findings.map(\.message).contains {
         $0.hasPrefix("prove: 2 of 2 new or changed host tests fail on an assertion")
       })
+  }
+
+  @Test(
+    "a test the merge base already holds is left out of the changed tests — catches prove judging a test nobody edited because an added line falls inside it"
+  )
+  func heldAtMergeBase() async throws {
+    let setup = try Setup(
+      before: """
+        import XCTest
+
+        final class PassXCTests: XCTestCase {
+          func testDoubles() {
+            XCTAssertEqual(double(2), 4)
+          }
+        }
+        """)
+    defer { setup.remove() }
+
+    let selection = try await ChangedTestChecks.select(
+      setup.environment(main: try ProbeRepository.swiftPM(replaying: "pass")),
+      graph: try setup.graph(), base: "origin/main"
+    ).get()
+
+    #expect(selection.tests.map(\.id) == ["ProbeTests.PassSwiftTests/doubles()"])
+    #expect(setup.git.contentRefs == ["base"])
   }
 
   @Test(
