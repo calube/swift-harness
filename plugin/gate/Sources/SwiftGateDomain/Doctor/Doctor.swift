@@ -441,13 +441,16 @@ public enum Doctor {
       return check.findings
     }
     let record = recorded.record
+    guard case .read(let loadedVersion, let loadedHash) = record.tree else {
+      return check.findings
+    }
     let root = record.pluginRoot
     let restart = "the plugin changed after this session started; start a fresh session"
     let loaded =
-      "session \(record.sessionId) loaded version \(record.pluginVersion), tree "
-      + record.treeHash
+      "session \(record.sessionId) loaded version \(loadedVersion), tree "
+      + loadedHash
     switch recorded.current {
-    case .tree(let version, let hash) where hash != record.treeHash:
+    case .tree(let version, let hash) where hash != loadedHash:
       check.fail(
         pluginChangedRuleID, root,
         "\(restart) (\(loaded); \(root) now holds version \(version), tree \(hash))")

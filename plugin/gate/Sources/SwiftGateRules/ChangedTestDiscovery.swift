@@ -4,10 +4,12 @@ import SwiftSyntax
 /// Finds the tests a change adds or edits: test functions whose declaration, attributes included,
 /// spans an added line.
 public enum ChangedTestDiscovery {
-  /// - Parameter target: the test target (module) `unit` belongs to.
-  public static func tests(in unit: SourceUnit, target: String, added: AddedLines)
-    -> [ChangedTest]
-  {
+  /// - Parameters:
+  ///   - target: the test target (module) `unit` belongs to.
+  ///   - base: the file's text before the change; `nil` when the base has no such file.
+  public static func tests(
+    in unit: SourceUnit, target: String, added: AddedLines, base: String?
+  ) -> [ChangedTest] {
     TestFunction.all(in: unit).compactMap { test in
       let lines = unit.lines(of: test.decl)
       guard added.ranges.contains(where: { $0.overlaps(lines) }) else { return nil }

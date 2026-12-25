@@ -25,11 +25,15 @@ public struct ChangedTestFile: Sendable, Equatable {
   public let path: String
   public let content: String
   public let added: AddedLines
+  /// The file's text before the change; `nil` when the base has no such file or no test is
+  /// picked out of this one.
+  public let base: String?
 
-  public init(path: String, content: String, added: AddedLines) {
+  public init(path: String, content: String, added: AddedLines, base: String? = nil) {
     self.path = path
     self.content = content
     self.added = added
+    self.base = base
   }
 }
 

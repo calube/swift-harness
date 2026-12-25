@@ -466,7 +466,7 @@ enum BrownfieldProve {
         $0 + 2 < components.count ? components[$0 + 1] : nil
       } ?? components.dropLast().last ?? ""
     let unit = SourceUnit(input: SourceInput(path: file.path, text: file.content), scope: nil)
-    return ChangedTestDiscovery.tests(in: unit, target: target, added: file.added)
+    return ChangedTestDiscovery.tests(in: unit, target: target, added: file.added, base: file.base)
   }
 
   /// - Parameters:

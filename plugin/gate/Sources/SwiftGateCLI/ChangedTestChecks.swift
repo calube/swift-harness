@@ -95,7 +95,7 @@ enum ChangedTestChecks {
           contentsOf: environment.root.appending(path: change.path), encoding: .utf8)
       else { continue }
       let unit = SourceUnit(input: SourceInput(path: change.path, text: text), scope: module.scope)
-      let tests = ChangedTestDiscovery.tests(in: unit, target: module.name, added: change)
+      let tests = ChangedTestDiscovery.tests(in: unit, target: module.name, added: change, base: nil)
       if !tests.isEmpty { byPackage[package.path, default: []] += tests }
     }
     let packages = byPackage.keys.sorted().map { path in

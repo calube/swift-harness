@@ -37,7 +37,7 @@ struct ChangedTestDiscoveryTests {
     let unit = SourceUnit(
       input: SourceInput(path: "Tests/LibTests/T.swift", text: Self.source), scope: nil)
     return ChangedTestDiscovery.tests(
-      in: unit, target: "LibTests", added: AddedLines(path: unit.path, ranges: ranges))
+      in: unit, target: "LibTests", added: AddedLines(path: unit.path, ranges: ranges), base: nil)
   }
 
   @Test(
