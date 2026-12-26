@@ -62,10 +62,19 @@ public struct LiveSimctl: Simctl {
 
   private let runner: any ProcessRunner
   private let timeouts: Timeouts
+  private let now: @Sendable () -> Date
 
-  public init(runner: any ProcessRunner, timeouts: Timeouts = Timeouts()) {
+  /// - Parameter now: the time ``boot(_:)`` gives iOS for when it last showed its Apple
+  ///   Intelligence banner.
+  public init(
+    runner: any ProcessRunner, timeouts: Timeouts = Timeouts(),
+    now: @escaping @Sendable () -> Date = {
+      Date()  // swiftgate:allow det.date-init — the live clock, which tests replace
+    }
+  ) {
     self.runner = runner
     self.timeouts = timeouts
+    self.now = now
   }
 
   public func devices() async throws(SimctlError) -> [SimulatorDevice] {
