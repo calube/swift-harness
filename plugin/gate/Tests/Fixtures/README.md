@@ -274,6 +274,12 @@ and deletes only the devices it made.
 - `simctl create` prints only the new UDID. The device list gives each device's
   `deviceTypeIdentifier`.
 
+`plugin/gate/Fixtures/simctl/capture-boot-banner.sh` (run from anywhere) captures
+`Simctl/{boot,spawn-defaults-write}.{stdout,stderr,status}`. It creates a throwaway `swiftgate
+capture banner` (iPhone 17, iOS 26.2), records `boot <udid>` and then `spawn <udid> defaults write
+com.apple.generativeexperiences.corefollowup DateOfLastAppleIntelligenceReadinessCFU -date
+"2026-12-26 12:00:00 +0000"`, and deletes the device on exit.
+
 ## AgentDevice
 
 Captured on 2026-10-04 with `agent-device` 0.21.18, Xcode 26.2 and the iOS 26.2 runtime. The pin

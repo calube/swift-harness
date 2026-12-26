@@ -66,8 +66,8 @@ struct SimulatorTestRunnerTests {
       run.calls == [
         "simctl list", "simctl clone",
         "xcodebuild build-for-testing A", "xcodebuild build-for-testing B",
-        "simctl bootstatus", "xcodebuild test A", "xcodebuild test B",
-        "simctl shutdown", "simctl delete",
+        "simctl boot", "simctl spawn", "simctl bootstatus",
+        "xcodebuild test A", "xcodebuild test B", "simctl shutdown", "simctl delete",
       ])
   }
 
