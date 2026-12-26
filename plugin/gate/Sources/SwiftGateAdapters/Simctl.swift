@@ -34,7 +34,9 @@ public protocol Simctl: Sendable {
   /// Makes a fresh, shut-down device and returns its UDID.
   func create(name: String, deviceType: String, runtime: String) async throws(SimctlError)
     -> String
-  /// Boots the device and waits until it has finished booting.
+  /// Boots a device that is off and waits until it has finished booting. iOS then shows no "Ready
+  /// for Apple Intelligence" banner, which would cover the top of the screen soon after a new
+  /// device's first boot and take a test's taps.
   func boot(_ udid: String) async throws(SimctlError)
   func shutdown(_ udid: String) async throws(SimctlError)
   func delete(_ udid: String) async throws(SimctlError)
@@ -103,6 +105,16 @@ public struct LiveSimctl: Simctl {
   }
 
   public func boot(_ udid: String) async throws(SimctlError) {
+    // iOS may post the banner before `bootstatus` returns, so the date is set before that wait.
+    _ = try await simctl(["boot", udid], timeout: timeouts.boot)
+    let shown = now().formatted(
+      .iso8601.year().month().day().dateTimeSeparator(.space)
+        .time(includingFractionalSeconds: false))
+    _ = try await simctl(
+      [
+        "spawn", udid, "defaults", "write", "com.apple.generativeexperiences.corefollowup",
+        "DateOfLastAppleIntelligenceReadinessCFU", "-date", "\(shown) +0000",
+      ], timeout: timeouts.boot)
     _ = try await simctl(["bootstatus", udid, "-b"], timeout: timeouts.boot)
   }
 

@@ -28,9 +28,9 @@ struct SimulatorClonesTests {
     FakeProcessRunner { invocation throws(ProcessRunnerError) in
       let subcommand = invocation.arguments.dropFirst().first ?? ""
       let defaults = [
-        "list": "list-devices", "clone": "clone", "bootstatus": "bootstatus",
-        "shutdown": "shutdown", "delete": "delete", "launch": "launch",
-        "install": "install-missing",
+        "list": "list-devices", "clone": "clone", "boot": "boot",
+        "spawn": "spawn-defaults-write", "bootstatus": "bootstatus", "shutdown": "shutdown",
+        "delete": "delete", "launch": "launch", "install": "install-missing",
       ]
       return Self.recorded(overrides[subcommand] ?? defaults[subcommand] ?? "missing")
     }
@@ -46,8 +46,9 @@ struct SimulatorClonesTests {
     lockTimeout: Duration = .seconds(5)
   ) -> SimulatorClones {
     SimulatorClones(
-      simctl: LiveSimctl(runner: runner), lock: lock, config: Self.config, ownerPID: 4242,
-      isAlive: alive, makeToken: { "tok" }, lockTimeout: lockTimeout)
+      simctl: LiveSimctl(runner: runner, now: { Date(timeIntervalSince1970: 0) }), lock: lock,
+      config: Self.config, ownerPID: 4242, isAlive: alive, makeToken: { "tok" },
+      lockTimeout: lockTimeout)
   }
 
   private func simctlArgv(_ runner: FakeProcessRunner) -> [[String]] {
@@ -55,7 +56,7 @@ struct SimulatorClonesTests {
   }
 
   @Test(
-    "a run clones the pinned base, boots it, runs the body, then shuts down and deletes the clone — catches clones leaking one per run"
+    "a run clones the pinned base, boots it with iOS's Apple Intelligence banner marked as shown, runs the body, then shuts down and deletes the clone — catches clones leaking one per run and the banner covering a test's taps"
   )
   func lifecycle() async throws {
     let runner = runner()
@@ -72,6 +73,12 @@ struct SimulatorClonesTests {
       simctlArgv(runner) == [
         ["list", "devices", "--json"],
         ["clone", Self.base262, "swift-harness-4242-tok"],
+        ["boot", Self.recordedClone],
+        [
+          "spawn", Self.recordedClone, "defaults", "write",
+          "com.apple.generativeexperiences.corefollowup",
+          "DateOfLastAppleIntelligenceReadinessCFU", "-date", "1970-01-01 00:00:00 +0000",
+        ],
         ["bootstatus", Self.recordedClone, "-b"],
         ["shutdown", Self.recordedClone],
         ["delete", Self.recordedClone],
@@ -105,10 +112,10 @@ struct SimulatorClonesTests {
   }
 
   @Test(
-    "a clone that fails to boot is deleted and the run is BLOCKED — catches boot failures leaving half-created clones"
-  )
-  func bootFails() async throws {
-    let runner = runner(["bootstatus": "delete-missing"])
+    "a clone that fails to boot is deleted and the run is BLOCKED — catches boot failures leaving half-created clones",
+    arguments: ["boot", "spawn", "bootstatus"])
+  func bootFails(step: String) async throws {
+    let runner = runner([step: "delete-missing"])
     let directory = lockDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
 
@@ -300,7 +307,8 @@ struct SimulatorClonesBootedBaseTests {
   private static func answer(_ invocation: ProcessInvocation) -> ProcessOutput {
     let recordings = [
       "list": "list-devices-booted-base", "clone": "clone-booted", "create": "create",
-      "bootstatus": "bootstatus", "shutdown": "shutdown", "delete": "delete",
+      "boot": "boot", "spawn": "spawn-defaults-write", "bootstatus": "bootstatus",
+      "shutdown": "shutdown", "delete": "delete",
     ]
     return recorded(recordings[invocation.arguments.dropFirst().first ?? ""] ?? "missing")
   }
@@ -416,13 +424,21 @@ struct SimulatorClonesBootedBaseTests {
     let (lock, directory) = Self.lock()
     defer { try? FileManager.default.removeItem(at: directory) }
 
-    let seen = try await Self.clones(LiveSimctl(runner: runner), lock: lock).withClone { $0 }
+    let seen = try await Self.clones(
+      LiveSimctl(runner: runner, now: { Date(timeIntervalSince1970: 0) }), lock: lock
+    ).withClone { $0 }
 
     #expect(seen.udid == Self.recordedCreate)
     #expect(
       runner.invocations.map { Array($0.arguments.dropFirst()) } == [
         ["list", "devices", "--json"],
         ["create", "swift-harness-4242-tok", Self.iPhone17, Self.ios262],
+        ["boot", Self.recordedCreate],
+        [
+          "spawn", Self.recordedCreate, "defaults", "write",
+          "com.apple.generativeexperiences.corefollowup",
+          "DateOfLastAppleIntelligenceReadinessCFU", "-date", "1970-01-01 00:00:00 +0000",
+        ],
         ["bootstatus", Self.recordedCreate, "-b"],
         ["shutdown", Self.recordedCreate],
         ["delete", Self.recordedCreate],
@@ -517,13 +533,14 @@ struct SimulatorClonesBootedBaseTests {
     "needs the pinned iOS 26.2 simulator; set SWIFTGATE_SIMULATOR_TESTS=1 to run"))
 struct SimulatorClonesIntegrationTests {
   @Test(
-    "a real clone boots and is gone afterwards — catches simctl behaviour the recorded fixtures no longer match"
+    "a real clone boots with the Apple Intelligence banner marked as shown and is gone afterwards — catches simctl behaviour the recorded fixtures no longer match"
   )
   func realClone() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(
       path: "swiftgate-sim-lock-\(UUID().uuidString)", directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let simctl = LiveSimctl(runner: LiveProcessRunner())
+    let runner = LiveProcessRunner()
+    let simctl = LiveSimctl(runner: runner)
     let clones = SimulatorClones(
       simctl: simctl, lock: FileCountingLock(directory: directory, name: "sim", capacity: 1),
       config: SimulatorConfig(device: "iPhone 17", os: "26.2"))
@@ -531,6 +548,15 @@ struct SimulatorClonesIntegrationTests {
     let clone = try await clones.withClone { clone in
       let booted = try await simctl.devices().first { $0.udid == clone.udid }
       #expect(booted?.state == "Booted")
+      let shown = try await runner.run(
+        ProcessInvocation(
+          executable: "/usr/bin/xcrun",
+          arguments: [
+            "simctl", "spawn", clone.udid, "defaults", "read",
+            "com.apple.generativeexperiences.corefollowup",
+            "DateOfLastAppleIntelligenceReadinessCFU",
+          ], timeout: .seconds(60)))
+      #expect(shown.status == .exited(0))
       return clone
     }
 
