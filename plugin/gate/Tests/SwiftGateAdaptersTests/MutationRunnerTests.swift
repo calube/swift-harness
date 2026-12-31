@@ -232,25 +232,38 @@ struct MutationRunnerTests {
     "no build and no other test run overlaps a kept tree's unmutated tests — catches the workers' own unmutated runs starving each other into failing"
   )
   func keptTreesProveThemselvesOneAtATime() async throws {
+    struct Activity {
+      var running = 0
+      var isProving = false
+      var unmutatedRuns = 0
+      var overlaps = 0
+    }
     let seed = try Seed()
     defer { seed.remove() }
-    let running = Mutex(0)
-    let overlapped = Mutex(false)
-    let unmutatedRuns = Mutex(0)
-    let begin = { @Sendable () -> Bool in
-      running.withLock { count in
-        count += 1
-        return count == 1
+    let activity = Mutex(Activity())
+    let begin = { @Sendable (proving: Bool) in
+      activity.withLock { now in
+        if now.isProving || (proving && now.running > 0) { now.overlaps += 1 }
+        now.running += 1
+        if proving {
+          now.isProving = true
+          now.unmutatedRuns += 1
+        }
       }
     }
-    let end = { @Sendable () in running.withLock { $0 -= 1 } }
+    let end = { @Sendable (proving: Bool) in
+      activity.withLock { now in
+        now.running -= 1
+        if proving { now.isProving = false }
+      }
+    }
     // Holds every worker's first build until all 4 are in, so their unmutated runs fall due together.
     let allBuilding = DispatchSemaphore(value: 0)
     let builds = Mutex(0)
     let toolchain = FakeMutationToolchain(
       build: { _, _ in
-        _ = begin()
-        defer { end() }
+        begin(false)
+        defer { end(false) }
         let started = builds.withLock { count in
           count += 1
           return count
@@ -260,15 +273,11 @@ struct MutationRunnerTests {
         return .built
       },
       test: { root, _ in
-        let unmutated = Self.content(root) == Self.original
-        let aloneAtStart = begin()
-        defer { end() }
-        if unmutated {
-          unmutatedRuns.withLock { $0 += 1 }
-          // Long enough for a wrongly released worker to be seen; a slow machine only hides one.
-          Self.hold(DispatchSemaphore(value: 0), milliseconds: 50)
-          if !aloneAtStart || running.withLock({ $0 }) != 1 { overlapped.withLock { $0 = true } }
-        }
+        let isUnmutated = Self.content(root) == Self.original
+        begin(isUnmutated)
+        defer { end(isUnmutated) }
+        // Long enough for a wrongly released worker to start; a slow machine only hides one.
+        if isUnmutated { Self.hold(DispatchSemaphore(value: 0), milliseconds: 50) }
         return (.passed(executed: 1), .seconds(1))
       })
 
@@ -276,9 +285,33 @@ struct MutationRunnerTests {
       Self.jobs(8), scratch: CopyingScratchWorktrees(seed: seed.root), toolchain: toolchain,
       workers: 4, provesEachTree: true)
 
-    #expect(unmutatedRuns.withLock { $0 } == 4)
-    #expect(!overlapped.withLock { $0 })
+    #expect(activity.withLock { $0.unmutatedRuns } == 4)
+    #expect(activity.withLock { $0.overlaps } == 0)
     #expect(result.results.map(\.outcome) == Array(repeating: .survived(testsRun: 1), count: 8))
+  }
+
+  @Test(
+    "a kept tree judges a mutant only by tests it ran unmutated, not by others of the package — catches a mutant in a 2nd module killed by tests that fail there anyway"
+  )
+  func keptTreeProvesEachSelection() async throws {
+    let seed = try Seed()
+    defer { seed.remove() }
+    let failing = HostTestSelection(
+      packagePath: "Pkg", targets: [TestTargetReference(name: "UITests", path: "Pkg/UITests")])
+    let toolchain = FakeMutationToolchain(test: { _, selection in
+      selection == failing
+        ? (.failed(failingTests: ["Stale.t()"]), .seconds(1)) : (.passed(executed: 1), .seconds(1))
+    })
+
+    let result = await run(
+      Self.jobs(1) + Self.jobs(1, selections: [failing]),
+      scratch: CopyingScratchWorktrees(seed: seed.root), toolchain: toolchain,
+      provesEachTree: true)
+
+    #expect(
+      result.results.map(\.outcome) == [
+        .survived(testsRun: 1), .noEvidence("Pkg tests fail unmutated: Stale.t()"),
+      ])
   }
 
   @Test(

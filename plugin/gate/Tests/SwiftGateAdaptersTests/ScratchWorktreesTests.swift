@@ -1,7 +1,8 @@
 import Foundation
-import SwiftGateAdapters
 import SwiftGateTestSupport
 import Testing
+
+@testable import SwiftGateAdapters
 
 @Suite("LiveScratchWorktrees")
 struct ScratchWorktreesTests {
@@ -238,6 +239,32 @@ struct ScratchWorktreesTests {
   }
 
   @Test(
+    "a seed is in place as .build only once it is whole — catches a run killed while copying leaving half a build a kept tree goes on using"
+  )
+  func seedAppearsWhole() throws {
+    let root = TestTemporaryDirectory.root
+      .appending(path: "swiftgate-seed-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { TestTemporaryDirectory.remove(root) }
+    let (source, destination) = (root.appending(path: "source"), root.appending(path: "tree"))
+    let debug = ".build/arm64-apple-macosx/debug"
+    for directory in [source.appending(path: debug), destination] {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+    try Data("object\n".utf8).write(to: source.appending(path: "\(debug)/Lib.o"))
+    var inPlaceWhileCopying: Bool?
+
+    LiveScratchWorktrees.seedBuild(from: source, into: destination) { from, to in
+      try FileManager.default.copyItem(at: from, to: to)
+      inPlaceWhileCopying = FileManager.default.fileExists(
+        atPath: destination.appending(path: ".build").path)
+    }
+
+    #expect(inPlaceWhileCopying == false)
+    #expect(read(destination, "\(debug)/Lib.o") == "object\n")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path) == [".build"])
+  }
+
+  @Test(
     "an unknown revision fails as a git error and leaves no directory behind — catches a half-made scratch tree left on disk"
   )
   func unknownRevision() async throws {
@@ -412,6 +439,34 @@ struct ScratchWorktreesTests {
     let sweep = try await scratch.adapter.sweepRegisteredOrphans()
 
     #expect(sweep.removed.map { URL(filePath: $0).lastPathComponent } == [tree.lastPathComponent])
+  }
+
+  @Test(
+    "a use leaves alone a kept tree of its own kind that is registered but has no folder yet — catches mutate's workers unregistering the trees the others are still making"
+  )
+  func useSparesKeptTreeBeingMade() async throws {
+    let scratch = try await Scratch.make()
+    defer { scratch.remove() }
+    let adapter = LiveScratchWorktrees(
+      runner: scratch.repository.runner, repositoryRoot: scratch.repository.root.path,
+      directory: scratch.temporary,
+      keeping: KeptScratchTrees(name: "mutate", count: 2, keepsIgnoredFiles: false))
+
+    // Both trees exist before 1 loses its folder: making a tree prunes every one without a folder.
+    try await adapter.withScratchTree(proveRequest(scratch)) { _ in
+      _ = try? await adapter.withScratchTree(proveRequest(scratch)) { $0 }
+    }
+
+    let removed = try await adapter.withScratchTree(proveRequest(scratch)) { first in
+      try? FileManager.default.removeItem(at: first)
+      let second = try? await adapter.withScratchTree(proveRequest(scratch)) { $0 }
+      // Only a tree still registered can be swept here.
+      let sweep = try? await scratch.adapter.sweepRegisteredOrphans()
+      return (first, second, sweep?.removed.map { URL(filePath: $0).lastPathComponent })
+    }
+
+    #expect(removed.1 != nil && removed.1 != removed.0)
+    #expect(removed.2 == [removed.0.lastPathComponent])
   }
 
   @Test(

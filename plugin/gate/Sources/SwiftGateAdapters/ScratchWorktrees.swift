@@ -95,7 +95,7 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
   private let repositoryRoot: String
   private let directory: URL?
   private let timeout: Duration
-  private let keeping: KeptScratchTrees?
+  public let keeping: KeptScratchTrees?
 
   /// - Parameters:
   ///   - repositoryRoot: any directory inside the repository.
@@ -332,7 +332,10 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
   /// SwiftPM re-plans a moved `.build` for its new paths, which keeps its fetched dependencies
   /// but not the module cache: that records its absolute path, and a moved one fails every
   /// build with "PCH was compiled with module cache path …", so it is dropped from the seed.
-  private static func seedBuild(from package: URL, into destinationPackage: URL) {
+  static func seedBuild(
+    from package: URL, into destinationPackage: URL,
+    copy: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }
+  ) {
     let files = FileManager.default
     let source = package.appending(path: ".build", directoryHint: .isDirectory)
     let build = destinationPackage.appending(path: ".build", directoryHint: .isDirectory)
@@ -345,7 +348,7 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
     else { return }
     try? files.removeItem(at: destination)
     do {
-      try files.copyItem(at: source, to: destination)
+      try copy(source, destination)
       for platform in try files.contentsOfDirectory(atPath: destination.path) {
         let platformURL = destination.appending(path: platform)
         guard let configurations = try? files.contentsOfDirectory(atPath: platformURL.path)

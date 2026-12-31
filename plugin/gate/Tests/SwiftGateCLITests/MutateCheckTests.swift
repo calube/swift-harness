@@ -2,6 +2,7 @@ import Foundation
 import SwiftGateAdapters
 import SwiftGateDomain
 import SwiftGateTestSupport
+import Synchronization
 import Testing
 
 @testable import SwiftGateCLI
@@ -38,13 +39,13 @@ struct MutateCheckTests {
 
     func environment(
       _ added: [AddedLines], toolchain: FakeMutationToolchain, workers: Int? = 2,
-      scratch: CopyingScratchWorktrees? = nil
+      scratch: CopyingScratchWorktrees? = nil, keepsTrees: Bool = false
     ) -> MutateCheck.Environment {
       MutateCheck.Environment(
         root: root,
         git: FakeGit(changed: added.map(\.path), mergeBase: "base", addedSince: added),
         scratch: scratch ?? CopyingScratchWorktrees(seed: root), toolchain: toolchain,
-        workers: workers, cores: 18, timeout: MutantTimeout())
+        workers: workers, cores: 18, timeout: MutantTimeout(), keepsTrees: keepsTrees)
     }
   }
 
@@ -97,6 +98,66 @@ struct MutateCheckTests {
     let summary = judgement.findings.first { $0.ruleID == MutationRules.summaryRuleID }
     #expect(summary?.message.contains("3 mutants: 1 killed, 2 survived") == true)
     #expect(summary?.message.contains("2 workers") == true)
+  }
+
+  @Test(
+    "with kept trees every worker runs the unmutated tests in its own tree, without them 1 run serves all — catches a kept tree's leftovers counting as kills",
+    arguments: [(true, 2), (false, 1)])
+  func keptTreesRunUnmutatedTestsEach(keepsTrees: Bool, unmutatedRuns: Int) async throws {
+    let setup = try Setup()
+    defer { setup.remove() }
+    let original = try String(
+      contentsOf: setup.root.appending(path: Self.source), encoding: .utf8)
+    // Holds the first build of each worker until both are in, so both take a mutant.
+    let bothBuilding = DispatchSemaphore(value: 0)
+    let builds = Mutex(0)
+    let unmutated = Mutex(0)
+    let toolchain = FakeMutationToolchain(
+      build: { _, _ in
+        let started = builds.withLock { count in
+          count += 1
+          return count
+        }
+        if started == 2 { for _ in 0..<2 { bothBuilding.signal() } }
+        if started <= 2 {
+          let by = DispatchTime.now() + 600
+          _ = bothBuilding.wait(timeout: by)  // swiftgate:allow safety.blocking-in-async — off-pool
+        }
+        return .built
+      },
+      test: { root, _ in
+        let text = try? String(contentsOf: root.appending(path: Self.source), encoding: .utf8)
+        if text == original { unmutated.withLock { $0 += 1 } }
+        return (.passed(executed: 1), .seconds(1))
+      })
+    let added = [AddedLines(path: Self.source, ranges: [Self.guardLine...Self.guardLine])]
+
+    _ = await MutateCheck.run(
+      setup.environment(added, toolchain: toolchain, keepsTrees: keepsTrees),
+      graph: try Self.graph(), config: try Self.config(), base: "origin/main",
+      context: setup.context)
+
+    #expect(unmutated.withLock { $0 } == unmutatedRuns)
+  }
+
+  @Test(
+    "kept trees switched on reach prove and mutate, each with trees of its own that hand on nothing but builds, and mutate then distrusts them — catches the 2 rebuilding each other's, or old leftovers trusted",
+    arguments: [true, false])
+  func keptTreesReachProveAndMutate(isOn: Bool) throws {
+    let root = TestTemporaryDirectory.root
+    let (mutate, prove) = KeptTreesScope.$isOn.withValue(isOn) {
+      (
+        MutateCheck.Environment.live(root: root, git: FakeGit()),
+        ChangedTestChecks.Environment.live(root: root)
+      )
+    }
+
+    let mutateTrees = try #require(mutate.scratch as? LiveScratchWorktrees).keeping
+    let proveTrees = try #require(prove.scratch as? LiveScratchWorktrees).keeping
+    #expect(mutate.keepsTrees == isOn)
+    #expect(mutateTrees?.name == (isOn ? "mutate" : nil))
+    #expect(mutateTrees?.keepsIgnoredFiles == (isOn ? false : nil))
+    #expect(proveTrees == (isOn ? KeptScratchTrees(keepsIgnoredFiles: false) : nil))
   }
 
   @Test(
