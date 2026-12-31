@@ -407,25 +407,41 @@ private enum Baseline: Sendable {
   case broken(String)
 }
 
-/// Builds and test runs in flight across the workers, so an unmutated test run can wait for the
-/// machine to itself.
+/// Gives an unmutated test run the machine to itself: it waits for the builds and test runs in
+/// flight, and what other workers start meanwhile waits for it, so workers that keep judging
+/// can't hold it off.
 private actor Machine {
   private var running = 0
+  private var aloneQueued = 0
+  private var isAlone = false
   private var waiting: [CheckedContinuation<Void, Never>] = []
 
   func sharing<T: Sendable>(_ work: @Sendable () async -> T) async -> T {
+    while isAlone || aloneQueued > 0 { await change() }
     running += 1
     let result = await work()
     running -= 1
-    let woken = waiting
-    waiting = []
-    for waiter in woken { waiter.resume() }
+    wake()
     return result
   }
 
   func alone<T: Sendable>(_ work: @Sendable () async -> T) async -> T {
-    while running > 0 { await withCheckedContinuation { waiting.append($0) } }
-    return await work()
+    aloneQueued += 1
+    while isAlone || running > 0 { await change() }
+    aloneQueued -= 1
+    isAlone = true
+    let result = await work()
+    isAlone = false
+    wake()
+    return result
+  }
+
+  private func change() async { await withCheckedContinuation { waiting.append($0) } }
+
+  private func wake() {
+    let woken = waiting
+    waiting = []
+    for waiter in woken { waiter.resume() }
   }
 }
 

@@ -166,7 +166,11 @@ struct MutationRunnerTests {
   /// Holds a fake build until `gate` opens or `seconds` pass, on the thread of its own the fake
   /// toolchain runs each build on.
   private static func hold(_ gate: DispatchSemaphore, seconds: Int) {
-    let by = DispatchTime.now() + .seconds(seconds)
+    hold(gate, milliseconds: seconds * 1000)
+  }
+
+  private static func hold(_ gate: DispatchSemaphore, milliseconds: Int) {
+    let by = DispatchTime.now() + .milliseconds(milliseconds)
     _ = gate.wait(timeout: by)  // swiftgate:allow safety.blocking-in-async — builds run off-pool
   }
 
@@ -222,6 +226,59 @@ struct MutationRunnerTests {
     let mutantRuns = toolchain.tests.filter { $0.timeout != .seconds(900) }
     #expect(mutantRuns.count == 9)
     #expect(mutantRuns.allSatisfy { $0.timeout == .seconds(35) })
+  }
+
+  @Test(
+    "no build and no other test run overlaps a kept tree's unmutated tests — catches the workers' own unmutated runs starving each other into failing"
+  )
+  func keptTreesProveThemselvesOneAtATime() async throws {
+    let seed = try Seed()
+    defer { seed.remove() }
+    let running = Mutex(0)
+    let overlapped = Mutex(false)
+    let unmutatedRuns = Mutex(0)
+    let begin = { @Sendable () -> Bool in
+      running.withLock { count in
+        count += 1
+        return count == 1
+      }
+    }
+    let end = { @Sendable () in running.withLock { $0 -= 1 } }
+    // Holds every worker's first build until all 4 are in, so their unmutated runs fall due together.
+    let allBuilding = DispatchSemaphore(value: 0)
+    let builds = Mutex(0)
+    let toolchain = FakeMutationToolchain(
+      build: { _, _ in
+        _ = begin()
+        defer { end() }
+        let started = builds.withLock { count in
+          count += 1
+          return count
+        }
+        if started == 4 { for _ in 0..<4 { allBuilding.signal() } }
+        if started <= 4 { Self.hold(allBuilding, seconds: 600) }
+        return .built
+      },
+      test: { root, _ in
+        let unmutated = Self.content(root) == Self.original
+        let aloneAtStart = begin()
+        defer { end() }
+        if unmutated {
+          unmutatedRuns.withLock { $0 += 1 }
+          // Long enough for a wrongly released worker to be seen; a slow machine only hides one.
+          Self.hold(DispatchSemaphore(value: 0), milliseconds: 50)
+          if !aloneAtStart || running.withLock({ $0 }) != 1 { overlapped.withLock { $0 = true } }
+        }
+        return (.passed(executed: 1), .seconds(1))
+      })
+
+    let result = await run(
+      Self.jobs(8), scratch: CopyingScratchWorktrees(seed: seed.root), toolchain: toolchain,
+      workers: 4, provesEachTree: true)
+
+    #expect(unmutatedRuns.withLock { $0 } == 4)
+    #expect(!overlapped.withLock { $0 })
+    #expect(result.results.map(\.outcome) == Array(repeating: .survived(testsRun: 1), count: 8))
   }
 
   @Test(
