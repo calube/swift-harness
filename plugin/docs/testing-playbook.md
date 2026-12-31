@@ -52,6 +52,11 @@ crash trace, rerun `swift test` yourself.
 | 1 to 999 | The whole run's compile jobs and XCTest processes stay within it: packages test one at a time and `mutate` workers split it. Swift Testing's own parallelism and brownfield commands aren't capped |
 | anything else | Exit 2; a hook warns on stderr and builds with 1 job |
 
+| `SWIFTGATE_KEEP_TREES` | Effect |
+|---|---|
+| `1` | `prove` and `mutate` build in scratch trees beside the repository that stay for the next run (`.<repo>-swiftgate-prove-kept`, `-kept-2`, up to 1 per `mutate` worker), so a later run compiles only what changed. For a checkout that is used again and again, such as a CI runner's; delete the trees when a build in them is suspect |
+| anything else, or unset | Each run makes its trees anew and removes them |
+
 | `SWIFTGATE_MACHINE_LOCK` | Effect |
 |---|---|
 | unset or empty | Builds and test runs start at once. A caller already holding the lock starts `swiftgate` this way |
@@ -259,7 +264,7 @@ How `mutate` works:
 | Operators | Negate a conditional, shift a relational boundary (`<` ↔ `<=`), return a default, remove a call, remove an effect or `send` |
 | Verdicts | A surviving mutant is RED `mutate.survived` at `ready`, unless its line carries `// swiftgate:equivalent-mutant — <reason>`. A mutant that doesn't compile is `mutate.unviable` and stays out of the kill rate |
 | Workers | Each mutant builds and tests in its own scratch worktree, workers in parallel: seconds to minutes per package. Default min(cores − 1, ceil(mutants / 2), 4), since each worker pays a cold build per package; `[mutation] max_workers` or `--jobs` overrides it. Each worker gets cores ÷ workers jobs and builds without debug information |
-| Build seeding | Each worker's tree starts from a clone of the package's `.build`, minus the module cache. That saves the dependency fetch but not the compile: SwiftPM rebuilds for the tree's new paths |
+| Build seeding | Each worker's tree starts from a clone of the package's `.build`, minus the module cache. That saves the dependency fetch but not the compile: SwiftPM rebuilds for the tree's new paths. Trees kept by `SWIFTGATE_KEEP_TREES=1` skip that compile from their 2nd use |
 | Cap | `[mutation] max_mutants` (default 30). Beyond it, mutate samples with a seed taken from the diff, so a rerun judges the same mutants |
 | When it runs | `check` skips it while T1 is RED; the Stop hook never runs it. `review-input` runs it too, so reviewers see surviving mutants |
 

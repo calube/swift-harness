@@ -20,7 +20,9 @@ enum ChangedTestChecks {
     static func live(root: URL, git: any Git, swiftPM: any SwiftPM) -> Environment {
       Environment(
         root: root, git: git, swiftPM: swiftPM,
-        scratch: LiveScratchWorktrees(runner: LiveProcessRunner(), repositoryRoot: root.path),
+        scratch: LiveScratchWorktrees(
+          runner: LiveProcessRunner(), repositoryRoot: root.path,
+          keepsTree: KeptTreesScope.isOn),
         scratchSwiftPM: { ScopeResolution.liveSwiftPM(root: $0) })
     }
 

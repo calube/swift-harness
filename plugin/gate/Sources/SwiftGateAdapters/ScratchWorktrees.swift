@@ -66,7 +66,9 @@ public protocol ScratchWorktrees: Sendable {
 /// A kept tree, `.<repo>-swiftgate-prove-kept`, outlives each use and is brought to the next
 /// request in place, so a file the request doesn't change keeps its timestamp and a build tool
 /// that keys its incremental build by source path and timestamp, as Xcode does, rebuilds only
-/// what changed. 1 use holds it at a time; a use that finds it held gets a throwaway tree.
+/// what changed. 1 use holds it at a time. Uses that run side by side, as `mutate`'s workers do,
+/// each take a kept tree of their own up to `keptTrees`: `-kept`, `-kept-2` and so on. A use that
+/// finds them all held gets a throwaway tree.
 public struct LiveScratchWorktrees: ScratchWorktrees {
   static let nameMarker = "-swiftgate-prove-"
   static let keptMarker = "kept"
@@ -75,22 +77,23 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
   private let repositoryRoot: String
   private let directory: URL?
   private let timeout: Duration
-  private let keepsTree: Bool
+  private let keptTrees: Int
 
   /// - Parameters:
   ///   - repositoryRoot: any directory inside the repository.
   ///   - directory: where scratch trees are made; `nil` for beside the repository's toplevel, or
   ///     the state root's `scratch/` when that root is under the git dir.
-  ///   - keepsTree: whether each use takes the kept tree when it is free.
+  ///   - keepsTree: whether each use takes a kept tree when one is free.
+  ///   - keptTrees: the most kept trees held at once.
   public init(
     runner: any ProcessRunner, repositoryRoot: String, directory: URL? = nil,
-    timeout: Duration = .seconds(300), keepsTree: Bool = false
+    timeout: Duration = .seconds(300), keepsTree: Bool = false, keptTrees: Int = 1
   ) {
     self.runner = runner
     self.repositoryRoot = repositoryRoot
     self.directory = directory?.standardizedFileURL
     self.timeout = timeout
-    self.keepsTree = keepsTree
+    self.keptTrees = keepsTree ? max(1, keptTrees) : 0
   }
 
   public func withScratchTree<T: Sendable>(
@@ -114,12 +117,14 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
     _ = try? await sweepRegisteredOrphans()
 
     let kept = "\(prefix)\(Self.keptMarker)"
-    if keepsTree,
-      let lease = try? await FileCountingLock(directory: parent, name: "\(kept).lock", capacity: 1)
-        .acquire(timeout: .milliseconds(500))
+    if keptTrees > 0,
+      let lease = try? await FileCountingLock(
+        directory: parent, name: "\(kept).lock", capacity: keptTrees
+      ).acquire(timeout: .milliseconds(500))
     {
       defer { lease.release() }
-      let tree = parent.appending(path: kept, directoryHint: .isDirectory)
+      let tree = parent.appending(
+        path: lease.slot == 0 ? kept : "\(kept)-\(lease.slot + 1)", directoryHint: .isDirectory)
       try await refresh(tree, toplevel: toplevel, revision: request.revision)
       do throws(ScratchWorktreeError) {
         try await populate(tree, from: toplevel, request)
@@ -444,7 +449,12 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
 
   private static func isKept(_ tree: String) -> Bool {
     let name = URL(filePath: tree).lastPathComponent
-    return name.hasPrefix(".") && name.hasSuffix("\(nameMarker)\(keptMarker)")
+    guard name.hasPrefix("."), let marker = name.range(of: nameMarker, options: .backwards)
+    else { return false }
+    let fields = name[marker.upperBound...].split(
+      separator: "-", omittingEmptySubsequences: false)
+    return fields.first == keptMarker[...]
+      && (fields.count == 1 || fields.count == 2 && Int(fields[1]) != nil)
   }
 
   /// The owning process id in a scratch tree's name, `.<checkout>-swiftgate-prove-<pid>-<token>`.

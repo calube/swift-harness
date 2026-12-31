@@ -357,6 +357,62 @@ struct ScratchWorktreesTests {
   }
 
   @Test(
+    "uses side by side each hold a kept tree of their own, the next run gets the same ones, and no sweep removes them — catches mutate's workers building cold at every gate"
+  )
+  func keptTreesSideBySide() async throws {
+    let scratch = try await Scratch.make()
+    defer { scratch.remove() }
+    let adapter = LiveScratchWorktrees(
+      runner: scratch.repository.runner, repositoryRoot: scratch.repository.root.path,
+      directory: scratch.temporary, keepsTree: true, keptTrees: 2)
+    let nested = { () async throws -> [URL] in
+      try await adapter.withScratchTree(proveRequest(scratch)) { first -> [URL] in
+        do {
+          return try await adapter.withScratchTree(proveRequest(scratch)) { second in
+            guard let third = try? await adapter.withScratchTree(proveRequest(scratch), { $0 })
+            else { return [first, second] }
+            return [first, second, third]
+          }
+        } catch {
+          Issue.record(error)
+          return [first]
+        }
+      }
+    }
+
+    let trees = try await nested()
+    let again = try await nested()
+    let sweep = try await scratch.adapter.sweepRegisteredOrphans()
+
+    try #require(trees.count == 3 && again.count == 3)
+    #expect(Set(trees).count == 3)
+    #expect(again.prefix(2) == trees.prefix(2))
+    #expect(again[2] != trees[2])
+    #expect(sweep.removed.isEmpty)
+    #expect(trees.map { FileManager.default.fileExists(atPath: $0.path) } == [true, true, false])
+  }
+
+  @Test(
+    "the sweep removes a 2nd kept tree whose folder was deleted — catches a numbered tree staying registered for good"
+  )
+  func sweepRemovesNumberedKeptTreeWithoutFolder() async throws {
+    let scratch = try await Scratch.make()
+    defer { scratch.remove() }
+    let adapter = LiveScratchWorktrees(
+      runner: scratch.repository.runner, repositoryRoot: scratch.repository.root.path,
+      directory: scratch.temporary, keepsTree: true, keptTrees: 2)
+    let second = try await adapter.withScratchTree(proveRequest(scratch)) { _ in
+      try? await adapter.withScratchTree(proveRequest(scratch)) { $0 }
+    }
+    let tree = try #require(second)
+    try FileManager.default.removeItem(at: tree)
+
+    let sweep = try await scratch.adapter.sweepRegisteredOrphans()
+
+    #expect(sweep.removed.map { URL(filePath: $0).lastPathComponent } == [tree.lastPathComponent])
+  }
+
+  @Test(
     "a kept tree whose checkout is broken is made again — catches every later prove blocked by 1 killed one"
   )
   func brokenKeptTreeIsRemade() async throws {

@@ -20,7 +20,10 @@ enum MutateCheck {
     static func live(root: URL, git: any Git, workers: Int? = nil) -> Environment {
       Environment(
         root: root, git: git,
-        scratch: LiveScratchWorktrees(runner: LiveProcessRunner(), repositoryRoot: root.path),
+        scratch: LiveScratchWorktrees(
+          runner: LiveProcessRunner(), repositoryRoot: root.path,
+          keepsTree: KeptTreesScope.isOn,
+          keptTrees: workers ?? MutationWorkers.defaultCeiling),
         toolchain: LiveMutationToolchain(runner: LiveProcessRunner()),
         workers: workers, timeout: MutantTimeout())
     }
