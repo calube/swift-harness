@@ -16,16 +16,20 @@ enum MutateCheck {
     var cores = ProcessInfo.processInfo.activeProcessorCount
     var buildJobs = BuildJobsScope.current
     let timeout: MutantTimeout
+    /// Whether `scratch` hands out trees an earlier run built in.
+    var keepsTrees = false
 
     static func live(root: URL, git: any Git, workers: Int? = nil) -> Environment {
       Environment(
         root: root, git: git,
         scratch: LiveScratchWorktrees(
           runner: LiveProcessRunner(), repositoryRoot: root.path,
-          keepsTree: KeptTreesScope.isOn,
-          keptTrees: workers ?? MutationWorkers.defaultCeiling),
+          keeping: KeptTreesScope.isOn
+            ? KeptScratchTrees(
+              name: "mutate", count: ProcessInfo.processInfo.activeProcessorCount,
+              keepsIgnoredFiles: false) : nil),
         toolchain: LiveMutationToolchain(runner: LiveProcessRunner()),
-        workers: workers, timeout: MutantTimeout())
+        workers: workers, timeout: MutantTimeout(), keepsTrees: KeptTreesScope.isOn)
     }
   }
 
@@ -151,7 +155,7 @@ enum MutateCheck {
       toolchain: environment.toolchain.sharing(
         jobs: MutationWorkers.jobsEach(
           workers: workers, cores: environment.cores, buildJobs: environment.buildJobs)),
-      workers: workers, timeout: environment.timeout
+      workers: workers, timeout: environment.timeout, provesEachTree: environment.keepsTrees
     ).run(
       jobs,
       tree: ScratchTreeRequest(

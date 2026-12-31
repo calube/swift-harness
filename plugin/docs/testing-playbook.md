@@ -54,7 +54,7 @@ crash trace, rerun `swift test` yourself.
 
 | `SWIFTGATE_KEEP_TREES` | Effect |
 |---|---|
-| `1` | `prove` and `mutate` build in scratch trees beside the repository that stay for the next run (`.<repo>-swiftgate-prove-kept`, `-kept-2`, up to 1 per `mutate` worker), so a later run compiles only what changed. For a checkout that is used again and again, such as a CI runner's; delete the trees when a build in them is suspect |
+| `1` | `prove` and `mutate` build in scratch trees beside the repository that stay for the next run (`.<repo>-swiftgate-prove-kept` for `prove`, `-kept-mutate`, `-kept-mutate-2` and so on for each `mutate` worker), so a later run compiles only what changed. Each is brought to the exact change first and keeps only its `.build`, and each `mutate` tree runs the unmutated tests itself before it judges a mutant. For a checkout that is used again and again, such as a CI runner's: each tree holds a whole build, and nothing removes the trees of a checkout that was deleted. Delete them when a build in them is suspect |
 | anything else, or unset | Each run makes its trees anew and removes them |
 
 | `SWIFTGATE_MACHINE_LOCK` | Effect |

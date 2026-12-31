@@ -22,7 +22,7 @@ enum ChangedTestChecks {
         root: root, git: git, swiftPM: swiftPM,
         scratch: LiveScratchWorktrees(
           runner: LiveProcessRunner(), repositoryRoot: root.path,
-          keepsTree: KeptTreesScope.isOn),
+          keeping: KeptTreesScope.isOn ? KeptScratchTrees(keepsIgnoredFiles: false) : nil),
         scratchSwiftPM: { ScopeResolution.liveSwiftPM(root: $0) })
     }
 

@@ -68,7 +68,7 @@ enum BrownfieldProve {
         git: LiveGit(runner: process, repositoryRoot: root.path),
         scratch: LiveScratchWorktrees(
           runner: process, repositoryRoot: root.path, directory: layout.scratchDirectory,
-          keepsTree: linked),
+          keeping: linked ? KeptScratchTrees(keepsIgnoredFiles: true) : nil),
         runner: runner, deadline: deadline,
         layout: layout)
     }

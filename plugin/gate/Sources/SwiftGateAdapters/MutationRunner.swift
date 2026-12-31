@@ -174,22 +174,29 @@ public struct MutationRunResult: Sendable, Equatable {
 /// tree to build it, once no other worker is compiling or testing, while the others wait: every
 /// tree holds the same change, and the whole suite run beside other workers fails
 /// timing-sensitive tests for want of headroom, which leaves every mutant unjudged.
+///
+/// Trees kept from earlier runs don't share a past, so with `provesEachTree` each tree runs the
+/// unmutated tests itself, still 1 tree at a time. Without that, something left in 1 of them that
+/// fails a test on its own would count every mutant there as killed.
 public struct MutationRunner: Sendable {
   private let scratch: any ScratchWorktrees
   private let toolchain: any MutationToolchain
   private let workers: Int
   private let timeout: MutantTimeout
   private let baselineTimeout: Duration
+  private let provesEachTree: Bool
 
   public init(
     scratch: any ScratchWorktrees, toolchain: any MutationToolchain, workers: Int,
-    timeout: MutantTimeout = MutantTimeout(), baselineTimeout: Duration = .seconds(900)
+    timeout: MutantTimeout = MutantTimeout(), baselineTimeout: Duration = .seconds(900),
+    provesEachTree: Bool = false
   ) {
     self.scratch = scratch
     self.toolchain = toolchain
     self.workers = max(1, workers)
     self.timeout = timeout
     self.baselineTimeout = baselineTimeout
+    self.provesEachTree = provesEachTree
   }
 
   /// - Parameters:
@@ -259,8 +266,8 @@ public struct MutationRunner: Sendable {
         }
         while let index = await queue.next(worker: worker) {
           let job = jobs[index]
-          for selection in job.selections where baselines[selection.packagePath] == nil {
-            baselines[selection.packagePath] = await baseline(
+          for selection in job.selections where baselines[baselineKey(selection)] == nil {
+            baselines[baselineKey(selection)] = await baseline(
               selection, root: root, reportPath: reportPath(selection), shared: shared,
               machine: machine)
           }
@@ -295,13 +302,21 @@ public struct MutationRunner: Sendable {
     case .built: break
     }
     let timeout = baselineTimeout
-    return await shared.baseline(for: selection.packagePath) {
+    let measure = { @Sendable () async -> Baseline in
       let (result, elapsed) = await machine.alone {
         await toolchain.test(
           root: root, selection: selection, timeout: timeout, reportPath: reportPath)
       }
       return Self.baseline(selection, result: result, elapsed: elapsed)
     }
+    if provesEachTree { return await measure() }
+    return await shared.baseline(for: selection.packagePath, measure)
+  }
+
+  /// What 1 unmutated run in a tree vouches for: the package, or with ``provesEachTree`` only the
+  /// tests it ran, since a mutant in another module may be judged by others.
+  private func baselineKey(_ selection: HostTestSelection) -> String {
+    provesEachTree ? "\(selection.packagePath) \(selection.filter)" : selection.packagePath
   }
 
   private static func baseline(
@@ -326,7 +341,7 @@ public struct MutationRunner: Sendable {
   ) async -> (outcome: MutantOutcome, fatal: String?) {
     var budgets: [Duration] = []
     for selection in job.selections {
-      switch baselines[selection.packagePath] {
+      switch baselines[baselineKey(selection)] {
       case .ready(let elapsed): budgets.append(timeout.limit(baseline: elapsed))
       case .broken(let reason): return (.noEvidence(reason), nil)
       case nil: return (.noEvidence("no baseline for \(selection.packagePath)"), nil)

@@ -296,7 +296,8 @@ struct WarmupCommand: AsyncParsableCommand {
     guard layout.gitDir.standardizedFileURL.path != layout.commonDir.standardizedFileURL.path
     else { return ([], []) }
     let scratch = LiveScratchWorktrees(
-      runner: process, repositoryRoot: path, directory: layout.scratchDirectory, keepsTree: true)
+      runner: process, repositoryRoot: path, directory: layout.scratchDirectory,
+      keeping: KeptScratchTrees(keepsIgnoredFiles: true))
     do throws(ScratchWorktreeError) {
       let builds = try await scratch.withScratchTree(
         ScratchTreeRequest(revision: "HEAD", revertTo: "HEAD", copiedPaths: [], revertedPaths: [])
