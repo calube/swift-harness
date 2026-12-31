@@ -1,3 +1,4 @@
+import ArgumentParser
 import Foundation
 import SwiftGateAdapters
 import SwiftGateDomain
@@ -125,6 +126,82 @@ private struct ResolvedFileRewriteRepo {
     try await commit(root, "commit with an unresolvable pin")
   }
 
+  /// Tags `1.0.1` in the dependency and moves the manifest to it, so the next resolve writes another
+  /// pin.
+  func requireNewerDependency() async throws {
+    try write(
+      dependencyRoot, "Sources/DepPkg/DepPkg.swift",
+      #"public func depHello() -> String { "hello again" }"#)
+    try await commit(dependencyRoot, "v1.0.1")
+    try await git(dependencyRoot, "tag", "1.0.1")
+    try editManifest(replacing: #"exact: "1.0.0""#, with: #"exact: "1.0.1""#)
+  }
+
+  /// Leaves the `Package.resolved` a resolve writes for this manifest plus one more package, as when
+  /// Xcode resolves an app together with the local packages it uses. The manifest is put back.
+  func resolveWithAnotherPackage() async throws {
+    let extra = dependencyRoot.deletingLastPathComponent()
+      .appending(path: "ExtraPkg", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: extra, withIntermediateDirectories: true)
+    try await git(extra, "init", "-q", "-b", "main")
+    try await git(extra, "config", "commit.gpgsign", "false")
+    try write(
+      extra, "Package.swift",
+      """
+      // swift-tools-version:5.9
+      import PackageDescription
+      let package = Package(
+        name: "ExtraPkg",
+        products: [.library(name: "ExtraPkg", targets: ["ExtraPkg"])],
+        targets: [.target(name: "ExtraPkg")]
+      )
+      """)
+    try write(extra, "Sources/ExtraPkg/ExtraPkg.swift", "public let extra = 1")
+    try await commit(extra, "v1")
+    try await git(extra, "tag", "1.0.0")
+    let url = root.appending(path: "MainPkg/Package.swift")
+    let manifest = try String(contentsOf: url, encoding: .utf8)
+    try editManifest(
+      replacing: "dependencies: [.package(",
+      with: #"dependencies: [.package(url: "file://\#(extra.path)", exact: "1.0.0"), .package("#)
+    try editManifest(
+      replacing: #"[.product(name: "DepPkg", package: "DepPkg")]"#,
+      with:
+        #"[.product(name: "DepPkg", package: "DepPkg"), .product(name: "ExtraPkg", package: "ExtraPkg")]"#
+    )
+    try await resolve()
+    try Data(manifest.utf8).write(to: url)
+  }
+
+  func editManifest(replacing old: String, with new: String) throws {
+    let url = root.appending(path: "MainPkg/Package.swift")
+    let text = try String(contentsOf: url, encoding: .utf8)
+    try #require(text.contains(old))
+    try Data(text.replacingOccurrences(of: old, with: new).utf8).write(to: url)
+  }
+
+  func resolve() async throws {
+    try await run(root, ["package", "resolve"], in: root.appending(path: "MainPkg"), tool: "swift")
+  }
+
+  /// Runs a gate whose only step is `body`, and answers whether it ended GREEN.
+  func gatePasses(_ body: () async throws -> Void) async throws -> Bool {
+    do {
+      try await GateRun.execute(
+        root: root, format: .json, command: "check push",
+        git: LiveGit(runner: runner, repositoryRoot: root.path)
+      ) { _ in
+        try await body()
+        return GateRunParts(tiers: [
+          try TierResult(tier: .t1, verdict: .green, durationMilliseconds: 1, testCounts: nil)
+        ])
+      }
+      return true
+    } catch is ExitCode {
+      return false
+    }
+  }
+
   func write(_ base: URL, _ path: String, _ content: String) throws {
     let url = base.appending(path: path)
     try FileManager.default.createDirectory(
@@ -206,6 +283,71 @@ struct ResolvedFileRewriteTests {
     #expect(
       !noDeps.resolvedFileAppeared,
       "a package with nothing to resolve should never gain a Package.resolved just by testing it")
+  }
+
+  @Test(
+    "a resolve that only drops a pin the package doesn't use, and the originHash with it, passes the gate — catches a run going RED on the file Xcode wrote"
+  )
+  func droppedUnusedPinPasses() async throws {
+    let repo = try await ResolvedFileRewriteRepo()
+    defer { repo.remove() }
+    try await repo.resolveWithAnotherPackage()
+    let started = try String(contentsOf: repo.resolvedFile, encoding: .utf8)
+
+    #expect(try await repo.gatePasses { try await repo.resolve() })
+
+    let after = try String(contentsOf: repo.resolvedFile, encoding: .utf8)
+    #expect(started.contains("extrapkg"))
+    #expect(after == repo.resolvedBeforeCorruption, "the resolve must have rewritten the file")
+  }
+
+  @Test(
+    "a resolve that moves a pin to another version fails the gate — catches a run testing against versions nobody committed"
+  )
+  func movedPinFails() async throws {
+    let repo = try await ResolvedFileRewriteRepo()
+    defer { repo.remove() }
+    try await repo.requireNewerDependency()
+
+    #expect(try await repo.gatePasses { try await repo.resolve() } == false)
+
+    let after = try String(contentsOf: repo.resolvedFile, encoding: .utf8)
+    #expect(after.contains("1.0.1"), "the resolve must have moved the pin")
+  }
+
+  enum Rewrite: CaseIterable {
+    case addedPin, otherRevision, otherLocation, unreadable, deleted
+  }
+
+  @Test(
+    "a run that adds a pin, moves one while keeping its version, or leaves no readable file fails the gate — catches comparing versions alone, and an unreadable file counting as unchanged",
+    arguments: Rewrite.allCases)
+  func otherRewritesFail(_ rewrite: Rewrite) async throws {
+    let repo = try await ResolvedFileRewriteRepo()
+    defer { repo.remove() }
+    let committed = repo.resolvedBeforeCorruption
+    if rewrite == .addedPin { try await repo.resolveWithAnotherPackage() }
+    let withAnother = try String(contentsOf: repo.resolvedFile, encoding: .utf8)
+    try Data(committed.utf8).write(to: repo.resolvedFile)
+    let revision = try #require(
+      try Regex(#""revision" : "([0-9a-f]{40})""#).firstMatch(in: committed)?[1].substring)
+
+    let passed = try await repo.gatePasses {
+      let rewritten: String
+      switch rewrite {
+      case .addedPin: rewritten = withAnother
+      case .otherRevision:
+        rewritten = committed.replacingOccurrences(
+          of: String(revision), with: String(repeating: "d", count: 40))
+      case .otherLocation: rewritten = committed.replacingOccurrences(of: "/DepPkg", with: "/Fork")
+      case .unreadable: rewritten = "{"
+      case .deleted: return try FileManager.default.removeItem(at: repo.resolvedFile)
+      }
+      try #require(rewritten != committed)
+      try Data(rewritten.utf8).write(to: repo.resolvedFile)
+    }
+
+    #expect(passed == false)
   }
 
   /// A real package with no dependencies and no `Package.resolved`, run through `test --tier t1`.
