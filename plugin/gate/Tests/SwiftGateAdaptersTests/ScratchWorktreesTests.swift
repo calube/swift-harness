@@ -1,7 +1,8 @@
 import Foundation
-import SwiftGateAdapters
 import SwiftGateTestSupport
 import Testing
+
+@testable import SwiftGateAdapters
 
 @Suite("LiveScratchWorktrees")
 struct ScratchWorktreesTests {
@@ -61,7 +62,7 @@ struct ScratchWorktreesTests {
       try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
       let kept = try await LiveScratchWorktrees(
         runner: repository.runner, repositoryRoot: checkout.path, directory: scratch,
-        keepsTree: true
+        keeping: KeptScratchTrees(keepsIgnoredFiles: true)
       ).withScratchTree(
         ScratchTreeRequest(revision: "HEAD", revertTo: "HEAD", copiedPaths: [], revertedPaths: [])
       ) { $0 }
@@ -96,7 +97,7 @@ struct ScratchWorktreesTests {
   private func keeping(_ scratch: Scratch) -> LiveScratchWorktrees {
     LiveScratchWorktrees(
       runner: scratch.repository.runner, repositoryRoot: scratch.repository.root.path,
-      directory: scratch.temporary, keepsTree: true)
+      directory: scratch.temporary, keeping: KeptScratchTrees(keepsIgnoredFiles: true))
   }
 
   private func proveRequest(_ scratch: Scratch) -> ScratchTreeRequest {
@@ -238,6 +239,32 @@ struct ScratchWorktreesTests {
   }
 
   @Test(
+    "a seed is in place as .build only once it is whole — catches a run killed while copying leaving half a build a kept tree goes on using"
+  )
+  func seedAppearsWhole() throws {
+    let root = TestTemporaryDirectory.root
+      .appending(path: "swiftgate-seed-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { TestTemporaryDirectory.remove(root) }
+    let (source, destination) = (root.appending(path: "source"), root.appending(path: "tree"))
+    let debug = ".build/arm64-apple-macosx/debug"
+    for directory in [source.appending(path: debug), destination] {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+    try Data("object\n".utf8).write(to: source.appending(path: "\(debug)/Lib.o"))
+    var inPlaceWhileCopying: Bool?
+
+    LiveScratchWorktrees.seedBuild(from: source, into: destination) { from, to in
+      try FileManager.default.copyItem(at: from, to: to)
+      inPlaceWhileCopying = FileManager.default.fileExists(
+        atPath: destination.appending(path: ".build").path)
+    }
+
+    #expect(inPlaceWhileCopying == false)
+    #expect(read(destination, "\(debug)/Lib.o") == "object\n")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path) == [".build"])
+  }
+
+  @Test(
     "an unknown revision fails as a git error and leaves no directory behind — catches a half-made scratch tree left on disk"
   )
   func unknownRevision() async throws {
@@ -354,6 +381,146 @@ struct ScratchWorktreesTests {
     #expect(contents == ["v1\n", nil, "t3\n", "u\n"])
     #expect(!FileManager.default.fileExists(atPath: innerRoot.path))
     #expect(FileManager.default.fileExists(atPath: outer.path))
+  }
+
+  @Test(
+    "uses side by side each hold a kept tree of their own, the next run gets the same ones, and no sweep removes them — catches mutate's workers building cold at every gate"
+  )
+  func keptTreesSideBySide() async throws {
+    let scratch = try await Scratch.make()
+    defer { scratch.remove() }
+    let adapter = LiveScratchWorktrees(
+      runner: scratch.repository.runner, repositoryRoot: scratch.repository.root.path,
+      directory: scratch.temporary,
+      keeping: KeptScratchTrees(name: "mutate", count: 2, keepsIgnoredFiles: false))
+    let nested = { () async throws -> [URL] in
+      try await adapter.withScratchTree(proveRequest(scratch)) { first -> [URL] in
+        do {
+          return try await adapter.withScratchTree(proveRequest(scratch)) { second in
+            guard let third = try? await adapter.withScratchTree(proveRequest(scratch), { $0 })
+            else { return [first, second] }
+            return [first, second, third]
+          }
+        } catch {
+          Issue.record(error)
+          return [first]
+        }
+      }
+    }
+
+    let trees = try await nested()
+    let again = try await nested()
+    let sweep = try await scratch.adapter.sweepRegisteredOrphans()
+
+    try #require(trees.count == 3 && again.count == 3)
+    #expect(Set(trees).count == 3)
+    #expect(again.prefix(2) == trees.prefix(2))
+    #expect(again[2] != trees[2])
+    #expect(sweep.removed.isEmpty)
+    #expect(trees.map { FileManager.default.fileExists(atPath: $0.path) } == [true, true, false])
+  }
+
+  @Test(
+    "the sweep removes a 2nd kept tree whose folder was deleted — catches a numbered tree staying registered for good"
+  )
+  func sweepRemovesNumberedKeptTreeWithoutFolder() async throws {
+    let scratch = try await Scratch.make()
+    defer { scratch.remove() }
+    let adapter = LiveScratchWorktrees(
+      runner: scratch.repository.runner, repositoryRoot: scratch.repository.root.path,
+      directory: scratch.temporary,
+      keeping: KeptScratchTrees(name: "mutate", count: 2, keepsIgnoredFiles: false))
+    let second = try await adapter.withScratchTree(proveRequest(scratch)) { _ in
+      try? await adapter.withScratchTree(proveRequest(scratch)) { $0 }
+    }
+    let tree = try #require(second)
+    try FileManager.default.removeItem(at: tree)
+
+    let sweep = try await scratch.adapter.sweepRegisteredOrphans()
+
+    #expect(sweep.removed.map { URL(filePath: $0).lastPathComponent } == [tree.lastPathComponent])
+  }
+
+  @Test(
+    "a use leaves alone a kept tree of its own kind that is registered but has no folder yet — catches mutate's workers unregistering the trees the others are still making"
+  )
+  func useSparesKeptTreeBeingMade() async throws {
+    let scratch = try await Scratch.make()
+    defer { scratch.remove() }
+    let adapter = LiveScratchWorktrees(
+      runner: scratch.repository.runner, repositoryRoot: scratch.repository.root.path,
+      directory: scratch.temporary,
+      keeping: KeptScratchTrees(name: "mutate", count: 2, keepsIgnoredFiles: false))
+
+    // Both trees exist before 1 loses its folder: making a tree prunes every one without a folder.
+    try await adapter.withScratchTree(proveRequest(scratch)) { _ in
+      _ = try? await adapter.withScratchTree(proveRequest(scratch)) { $0 }
+    }
+
+    let removed = try await adapter.withScratchTree(proveRequest(scratch)) { first in
+      try? FileManager.default.removeItem(at: first)
+      let second = try? await adapter.withScratchTree(proveRequest(scratch)) { $0 }
+      // Only a tree still registered can be swept here.
+      let sweep = try? await scratch.adapter.sweepRegisteredOrphans()
+      return (first, second, sweep?.removed.map { URL(filePath: $0).lastPathComponent })
+    }
+
+    #expect(removed.1 != nil && removed.1 != removed.0)
+    #expect(removed.2 == [removed.0.lastPathComponent])
+  }
+
+  @Test(
+    "a tree kept for its builds alone hands on the .build and nothing else git ignores, not even a built resource bundle — catches a file a test or mutant wrote deciding a later run",
+    arguments: [false, true])
+  func keptTreeDropsIgnoredFiles(keepsIgnoredFiles: Bool) async throws {
+    let scratch = try await Scratch.make()
+    defer { scratch.remove() }
+    try scratch.repository.write(".gitignore", ".build/\n*.log\n")
+    try scratch.repository.write("app/Package.swift", "// package\n")
+    _ = try await scratch.repository.commitAll("ignore")
+    let adapter = LiveScratchWorktrees(
+      runner: scratch.repository.runner, repositoryRoot: scratch.repository.root.path,
+      directory: scratch.temporary,
+      keeping: KeptScratchTrees(keepsIgnoredFiles: keepsIgnoredFiles))
+    let debug = "app/.build/arm64-apple-macosx/debug"
+    let left = ["\(debug)/Lib.o", "\(debug)/app_Lib.bundle/old.json", "app/state.log"]
+    let request = ScratchTreeRequest(
+      revision: "HEAD", revertTo: "HEAD", copiedPaths: [], revertedPaths: [])
+    try await adapter.withScratchTree(request) { root in
+      for path in left {
+        let file = root.appending(path: path)
+        do {
+          try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+          try Data("left".utf8).write(to: file)
+        } catch {
+          Issue.record(error)
+        }
+      }
+    }
+
+    let found = try await adapter.withScratchTree(request) { root in left.map { read(root, $0) } }
+
+    #expect(found == ["left", keepsIgnoredFiles ? "left" : nil, keepsIgnoredFiles ? "left" : nil])
+  }
+
+  @Test(
+    "a tree kept under a name is not the plain kept tree — catches prove and mutate, which build with different flags, each rebuilding what the other left"
+  )
+  func namedKeptTreeIsItsOwn() async throws {
+    let scratch = try await Scratch.make()
+    defer { scratch.remove() }
+    let named = LiveScratchWorktrees(
+      runner: scratch.repository.runner, repositoryRoot: scratch.repository.root.path,
+      directory: scratch.temporary,
+      keeping: KeptScratchTrees(name: "mutate", keepsIgnoredFiles: false))
+
+    let plain = try await keeping(scratch).withScratchTree(proveRequest(scratch)) { $0 }
+    let mutate = try await named.withScratchTree(proveRequest(scratch)) { $0 }
+
+    #expect(mutate != plain)
+    #expect(
+      [plain, mutate].map { FileManager.default.fileExists(atPath: $0.path) } == [true, true])
   }
 
   @Test(

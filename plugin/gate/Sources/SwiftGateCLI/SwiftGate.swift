@@ -73,6 +73,7 @@ struct SwiftGate: AsyncParsableCommand {
       FileHandle.standardError.write(Data("swiftgate: \(error)\n".utf8))
       Foundation.exit(Verdict.blocked.exitCode)
     }
+    let keepsTrees = KeptTrees.isOn(environment: ProcessInfo.processInfo.environment)
     let binary = GateBinaryReader.read(environment: ProcessInfo.processInfo.environment)
     unsetenv(GateBinary.sourceHashVariable)
     for problem in binary.problems {
@@ -89,7 +90,9 @@ struct SwiftGate: AsyncParsableCommand {
     await GateBinaryScope.$current.withValue(binary.binary) {
       await BuildJobsScope.$current.withValue(buildJobs) {
         await MachineLockScope.$current.withValue(machineLock) {
-          await JudgeEventScope.bind(scope) { await Self.main(nil) }
+          await KeptTreesScope.$isOn.withValue(keepsTrees) {
+            await JudgeEventScope.bind(scope) { await Self.main(nil) }
+          }
         }
       }
     }

@@ -174,22 +174,29 @@ public struct MutationRunResult: Sendable, Equatable {
 /// tree to build it, once no other worker is compiling or testing, while the others wait: every
 /// tree holds the same change, and the whole suite run beside other workers fails
 /// timing-sensitive tests for want of headroom, which leaves every mutant unjudged.
+///
+/// Trees kept from earlier runs don't share a past, so with `provesEachTree` each tree runs the
+/// unmutated tests itself, still 1 tree at a time. Without that, something left in 1 of them that
+/// fails a test on its own would count every mutant there as killed.
 public struct MutationRunner: Sendable {
   private let scratch: any ScratchWorktrees
   private let toolchain: any MutationToolchain
   private let workers: Int
   private let timeout: MutantTimeout
   private let baselineTimeout: Duration
+  private let provesEachTree: Bool
 
   public init(
     scratch: any ScratchWorktrees, toolchain: any MutationToolchain, workers: Int,
-    timeout: MutantTimeout = MutantTimeout(), baselineTimeout: Duration = .seconds(900)
+    timeout: MutantTimeout = MutantTimeout(), baselineTimeout: Duration = .seconds(900),
+    provesEachTree: Bool = false
   ) {
     self.scratch = scratch
     self.toolchain = toolchain
     self.workers = max(1, workers)
     self.timeout = timeout
     self.baselineTimeout = baselineTimeout
+    self.provesEachTree = provesEachTree
   }
 
   /// - Parameters:
@@ -259,8 +266,8 @@ public struct MutationRunner: Sendable {
         }
         while let index = await queue.next(worker: worker) {
           let job = jobs[index]
-          for selection in job.selections where baselines[selection.packagePath] == nil {
-            baselines[selection.packagePath] = await baseline(
+          for selection in job.selections where baselines[baselineKey(selection)] == nil {
+            baselines[baselineKey(selection)] = await baseline(
               selection, root: root, reportPath: reportPath(selection), shared: shared,
               machine: machine)
           }
@@ -295,13 +302,21 @@ public struct MutationRunner: Sendable {
     case .built: break
     }
     let timeout = baselineTimeout
-    return await shared.baseline(for: selection.packagePath) {
+    let measure = { @Sendable () async -> Baseline in
       let (result, elapsed) = await machine.alone {
         await toolchain.test(
           root: root, selection: selection, timeout: timeout, reportPath: reportPath)
       }
       return Self.baseline(selection, result: result, elapsed: elapsed)
     }
+    if provesEachTree { return await measure() }
+    return await shared.baseline(for: selection.packagePath, measure)
+  }
+
+  /// What 1 unmutated run in a tree vouches for: the package, or with ``provesEachTree`` only the
+  /// tests it ran, since a mutant in another module may be judged by others.
+  private func baselineKey(_ selection: HostTestSelection) -> String {
+    provesEachTree ? "\(selection.packagePath) \(selection.filter)" : selection.packagePath
   }
 
   private static func baseline(
@@ -326,7 +341,7 @@ public struct MutationRunner: Sendable {
   ) async -> (outcome: MutantOutcome, fatal: String?) {
     var budgets: [Duration] = []
     for selection in job.selections {
-      switch baselines[selection.packagePath] {
+      switch baselines[baselineKey(selection)] {
       case .ready(let elapsed): budgets.append(timeout.limit(baseline: elapsed))
       case .broken(let reason): return (.noEvidence(reason), nil)
       case nil: return (.noEvidence("no baseline for \(selection.packagePath)"), nil)
@@ -392,25 +407,41 @@ private enum Baseline: Sendable {
   case broken(String)
 }
 
-/// Builds and test runs in flight across the workers, so an unmutated test run can wait for the
-/// machine to itself.
+/// Gives an unmutated test run the machine to itself: it waits for the builds and test runs in
+/// flight, and what other workers start meanwhile waits for it, so workers that keep judging
+/// can't hold it off.
 private actor Machine {
   private var running = 0
+  private var aloneQueued = 0
+  private var isAlone = false
   private var waiting: [CheckedContinuation<Void, Never>] = []
 
   func sharing<T: Sendable>(_ work: @Sendable () async -> T) async -> T {
+    while isAlone || aloneQueued > 0 { await change() }
     running += 1
     let result = await work()
     running -= 1
-    let woken = waiting
-    waiting = []
-    for waiter in woken { waiter.resume() }
+    wake()
     return result
   }
 
   func alone<T: Sendable>(_ work: @Sendable () async -> T) async -> T {
-    while running > 0 { await withCheckedContinuation { waiting.append($0) } }
-    return await work()
+    aloneQueued += 1
+    while isAlone || running > 0 { await change() }
+    aloneQueued -= 1
+    isAlone = true
+    let result = await work()
+    isAlone = false
+    wake()
+    return result
+  }
+
+  private func change() async { await withCheckedContinuation { waiting.append($0) } }
+
+  private func wake() {
+    let woken = waiting
+    waiting = []
+    for waiter in woken { waiter.resume() }
   }
 }
 

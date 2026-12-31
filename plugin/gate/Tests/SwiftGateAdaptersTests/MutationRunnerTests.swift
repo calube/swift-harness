@@ -57,12 +57,14 @@ struct MutationRunnerTests {
 
   private func run(
     _ jobs: [MutantJob], scratch: any ScratchWorktrees, toolchain: FakeMutationToolchain,
-    workers: Int = 1, timeout: MutantTimeout = MutantTimeout()
+    workers: Int = 1, timeout: MutantTimeout = MutantTimeout(), provesEachTree: Bool = false
   ) async -> MutationRunResult {
-    await MutationRunner(scratch: scratch, toolchain: toolchain, workers: workers, timeout: timeout)
-      .run(
-        jobs, tree: Self.tree, projectPrefix: "",
-        reportDirectory: TestTemporaryDirectory.root.appending(path: "mutate-reports"))
+    await MutationRunner(
+      scratch: scratch, toolchain: toolchain, workers: workers, timeout: timeout,
+      provesEachTree: provesEachTree
+    ).run(
+      jobs, tree: Self.tree, projectPrefix: "",
+      reportDirectory: TestTemporaryDirectory.root.appending(path: "mutate-reports"))
   }
 
   @Test(
@@ -164,7 +166,11 @@ struct MutationRunnerTests {
   /// Holds a fake build until `gate` opens or `seconds` pass, on the thread of its own the fake
   /// toolchain runs each build on.
   private static func hold(_ gate: DispatchSemaphore, seconds: Int) {
-    let by = DispatchTime.now() + .seconds(seconds)
+    hold(gate, milliseconds: seconds * 1000)
+  }
+
+  private static func hold(_ gate: DispatchSemaphore, milliseconds: Int) {
+    let by = DispatchTime.now() + .milliseconds(milliseconds)
     _ = gate.wait(timeout: by)  // swiftgate:allow safety.blocking-in-async — builds run off-pool
   }
 
@@ -220,6 +226,136 @@ struct MutationRunnerTests {
     let mutantRuns = toolchain.tests.filter { $0.timeout != .seconds(900) }
     #expect(mutantRuns.count == 9)
     #expect(mutantRuns.allSatisfy { $0.timeout == .seconds(35) })
+  }
+
+  @Test(
+    "no build and no other test run overlaps a kept tree's unmutated tests — catches the workers' own unmutated runs starving each other into failing"
+  )
+  func keptTreesProveThemselvesOneAtATime() async throws {
+    struct Activity {
+      var running = 0
+      var isProving = false
+      var unmutatedRuns = 0
+      var overlaps = 0
+    }
+    let seed = try Seed()
+    defer { seed.remove() }
+    let activity = Mutex(Activity())
+    let begin = { @Sendable (proving: Bool) in
+      activity.withLock { now in
+        if now.isProving || (proving && now.running > 0) { now.overlaps += 1 }
+        now.running += 1
+        if proving {
+          now.isProving = true
+          now.unmutatedRuns += 1
+        }
+      }
+    }
+    let end = { @Sendable (proving: Bool) in
+      activity.withLock { now in
+        now.running -= 1
+        if proving { now.isProving = false }
+      }
+    }
+    // Holds every worker's first build until all 4 are in, so their unmutated runs fall due together.
+    let allBuilding = DispatchSemaphore(value: 0)
+    let builds = Mutex(0)
+    let toolchain = FakeMutationToolchain(
+      build: { _, _ in
+        begin(false)
+        defer { end(false) }
+        let started = builds.withLock { count in
+          count += 1
+          return count
+        }
+        if started == 4 { for _ in 0..<4 { allBuilding.signal() } }
+        if started <= 4 { Self.hold(allBuilding, seconds: 600) }
+        return .built
+      },
+      test: { root, _ in
+        let isUnmutated = Self.content(root) == Self.original
+        begin(isUnmutated)
+        defer { end(isUnmutated) }
+        // Long enough for a wrongly released worker to start; a slow machine only hides one.
+        if isUnmutated { Self.hold(DispatchSemaphore(value: 0), milliseconds: 50) }
+        return (.passed(executed: 1), .seconds(1))
+      })
+
+    let result = await run(
+      Self.jobs(8), scratch: CopyingScratchWorktrees(seed: seed.root), toolchain: toolchain,
+      workers: 4, provesEachTree: true)
+
+    #expect(activity.withLock { $0.unmutatedRuns } == 4)
+    #expect(activity.withLock { $0.overlaps } == 0)
+    #expect(result.results.map(\.outcome) == Array(repeating: .survived(testsRun: 1), count: 8))
+  }
+
+  @Test(
+    "a kept tree judges a mutant only by tests it ran unmutated, not by others of the package — catches a mutant in a 2nd module killed by tests that fail there anyway"
+  )
+  func keptTreeProvesEachSelection() async throws {
+    let seed = try Seed()
+    defer { seed.remove() }
+    let failing = HostTestSelection(
+      packagePath: "Pkg", targets: [TestTargetReference(name: "UITests", path: "Pkg/UITests")])
+    let toolchain = FakeMutationToolchain(test: { _, selection in
+      selection == failing
+        ? (.failed(failingTests: ["Stale.t()"]), .seconds(1)) : (.passed(executed: 1), .seconds(1))
+    })
+
+    let result = await run(
+      Self.jobs(1) + Self.jobs(1, selections: [failing]),
+      scratch: CopyingScratchWorktrees(seed: seed.root), toolchain: toolchain,
+      provesEachTree: true)
+
+    #expect(
+      result.results.map(\.outcome) == [
+        .survived(testsRun: 1), .noEvidence("Pkg tests fail unmutated: Stale.t()"),
+      ])
+  }
+
+  @Test(
+    "a kept tree whose own unmutated tests fail judges no mutant, while the other trees do — catches something an earlier run left in 1 tree passing for a kill of every mutant there"
+  )
+  func eachKeptTreeProvesItself() async throws {
+    let seed = try Seed()
+    defer { seed.remove() }
+    let spoiled = Mutex<URL?>(nil)
+    // Both workers hold their first build until the other has one, so each tree takes a mutant.
+    let bothBuilding = DispatchSemaphore(value: 0)
+    let builds = Mutex(0)
+    let toolchain = FakeMutationToolchain(
+      build: { root, _ in
+        let started = builds.withLock { count in
+          count += 1
+          return count
+        }
+        if started == 2 {
+          spoiled.withLock { $0 = root }
+          for _ in 0..<2 { bothBuilding.signal() }
+        }
+        if started <= 2 { Self.hold(bothBuilding, seconds: 600) }
+        return .built
+      },
+      test: { root, _ in
+        root == spoiled.withLock { $0 }
+          ? (.failed(failingTests: ["Stale.t()"]), .seconds(1))
+          : (.passed(executed: 1), .seconds(1))
+      })
+
+    let result = await run(
+      Self.jobs(4), scratch: CopyingScratchWorktrees(seed: seed.root), toolchain: toolchain,
+      workers: 2, provesEachTree: true)
+
+    let outcomes = result.results.map(\.outcome)
+    #expect(outcomes.contains(.survived(testsRun: 1)))
+    #expect(
+      outcomes.contains {
+        if case .noEvidence(let reason) = $0 { reason.contains("fail unmutated") } else { false }
+      })
+    #expect(
+      !outcomes.contains { if case .killed = $0 { true } else { false } },
+      "no test catches any of these mutants")
   }
 
   @Test(

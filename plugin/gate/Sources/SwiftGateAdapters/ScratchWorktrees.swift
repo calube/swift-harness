@@ -47,6 +47,24 @@ public struct ScratchWorktreeSweep: Sendable, Equatable {
   }
 }
 
+/// Which scratch trees ``LiveScratchWorktrees`` keeps between uses.
+public struct KeptScratchTrees: Sendable, Equatable {
+  /// Set apart from other uses' trees by name, so 2 uses that build with different flags don't
+  /// each rebuild what the other left. `nil` for the plain kept tree.
+  public let name: String?
+  /// The most trees held at once.
+  public let count: Int
+  /// Whether files git ignores stay for the next use. `false` keeps only SwiftPM's `.build`,
+  /// without its resource bundles, so nothing a test or a mutant wrote reaches a later run.
+  public let keepsIgnoredFiles: Bool
+
+  public init(name: String? = nil, count: Int = 1, keepsIgnoredFiles: Bool) {
+    self.name = name
+    self.count = max(1, count)
+    self.keepsIgnoredFiles = keepsIgnoredFiles
+  }
+}
+
 /// Makes a throwaway git worktree, hands its toplevel to `body`, and always removes it.
 public protocol ScratchWorktrees: Sendable {
   func withScratchTree<T: Sendable>(
@@ -66,7 +84,9 @@ public protocol ScratchWorktrees: Sendable {
 /// A kept tree, `.<repo>-swiftgate-prove-kept`, outlives each use and is brought to the next
 /// request in place, so a file the request doesn't change keeps its timestamp and a build tool
 /// that keys its incremental build by source path and timestamp, as Xcode does, rebuilds only
-/// what changed. 1 use holds it at a time; a use that finds it held gets a throwaway tree.
+/// what changed. 1 use holds it at a time. Uses that run side by side, as `mutate`'s workers do,
+/// each take a kept tree of their own (`-kept-mutate`, `-kept-mutate-2` and so on), up to
+/// ``KeptScratchTrees/count``. A use that finds them all held gets a throwaway tree.
 public struct LiveScratchWorktrees: ScratchWorktrees {
   static let nameMarker = "-swiftgate-prove-"
   static let keptMarker = "kept"
@@ -75,22 +95,22 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
   private let repositoryRoot: String
   private let directory: URL?
   private let timeout: Duration
-  private let keepsTree: Bool
+  public let keeping: KeptScratchTrees?
 
   /// - Parameters:
   ///   - repositoryRoot: any directory inside the repository.
   ///   - directory: where scratch trees are made; `nil` for beside the repository's toplevel, or
   ///     the state root's `scratch/` when that root is under the git dir.
-  ///   - keepsTree: whether each use takes the kept tree when it is free.
+  ///   - keeping: the kept trees each use takes when one is free; `nil` for throwaway trees alone.
   public init(
     runner: any ProcessRunner, repositoryRoot: String, directory: URL? = nil,
-    timeout: Duration = .seconds(300), keepsTree: Bool = false
+    timeout: Duration = .seconds(300), keeping: KeptScratchTrees? = nil
   ) {
     self.runner = runner
     self.repositoryRoot = repositoryRoot
     self.directory = directory?.standardizedFileURL
     self.timeout = timeout
-    self.keepsTree = keepsTree
+    self.keeping = keeping
   }
 
   public func withScratchTree<T: Sendable>(
@@ -111,16 +131,22 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
     }
     let prefix = ".\(toplevel.lastPathComponent)\(Self.nameMarker)"
     await sweepOrphans(in: parent, prefix: prefix, toplevel: toplevel)
-    _ = try? await sweepRegisteredOrphans()
+    let kept = "\(prefix)\(Self.keptMarker)" + (keeping?.name.map { "-\($0)" } ?? "")
+    // A use beside this one may be making a tree this sweep's list still shows as gone.
+    _ = try? await sweepRegisteredOrphans(
+      sparing: keeping == nil ? nil : (directory: parent.path, name: kept))
 
-    let kept = "\(prefix)\(Self.keptMarker)"
-    if keepsTree,
-      let lease = try? await FileCountingLock(directory: parent, name: "\(kept).lock", capacity: 1)
-        .acquire(timeout: .milliseconds(500))
+    if let keeping,
+      let lease = try? await FileCountingLock(
+        directory: parent, name: "\(kept).lock", capacity: keeping.count
+      ).acquire(timeout: .milliseconds(500))
     {
       defer { lease.release() }
-      let tree = parent.appending(path: kept, directoryHint: .isDirectory)
-      try await refresh(tree, toplevel: toplevel, revision: request.revision)
+      let tree = parent.appending(
+        path: lease.slot == 0 ? kept : "\(kept)-\(lease.slot + 1)", directoryHint: .isDirectory)
+      try await refresh(
+        tree, toplevel: toplevel, revision: request.revision,
+        keepsIgnoredFiles: keeping.keepsIgnoredFiles)
       do throws(ScratchWorktreeError) {
         try await populate(tree, from: toplevel, request)
       } catch {
@@ -156,7 +182,7 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
 
   /// The kept tree at `revision` as the caller's checkout names it, with nothing a last use
   /// copied or reverted left in it; made again when it is missing or git can't bring it there.
-  private func refresh(_ tree: URL, toplevel: URL, revision: String)
+  private func refresh(_ tree: URL, toplevel: URL, revision: String, keepsIgnoredFiles: Bool)
     async throws(ScratchWorktreeError)
   {
     let commit = try await git(
@@ -176,7 +202,13 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
         // given a new timestamp, by a forced checkout; refreshing first leaves it be.
         _ = try? await git(["update-index", "-q", "--refresh"], in: tree.path)
         _ = try await git(["checkout", "--quiet", "--detach", "--force", commit], in: tree.path)
-        _ = try await git(["clean", "-ffdq"], in: tree.path)
+        if keepsIgnoredFiles {
+          _ = try await git(["clean", "-ffdq"], in: tree.path)
+        } else {
+          _ = try await git(["clean", "-ffdxq", "-e", ".build"], in: tree.path)
+          let files = try await git(["ls-files", "-z"], in: tree.path)
+          await OffPool.run { Self.removeResourceBundles(of: files, in: tree) }
+        }
         return
       } catch {
         await remove(tree, toplevel: toplevel)
@@ -189,6 +221,25 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
     } catch {
       try? FileManager.default.removeItem(at: tree)
       throw error
+    }
+  }
+
+  /// Removes the resource bundles built for each package among `files`: SwiftPM copies a bundle's
+  /// files into it and leaves one there whose source is gone.
+  private static func removeResourceBundles(of files: String, in tree: URL) {
+    let manager = FileManager.default
+    for file in files.split(separator: "\0") where file.hasSuffix("Package.swift") {
+      let build = tree.appending(path: String(file)).deletingLastPathComponent()
+        .appending(path: ".build", directoryHint: .isDirectory)
+      for platform in (try? manager.contentsOfDirectory(atPath: build.path)) ?? [] {
+        for configuration in ["debug", "release"] {
+          let products = build.appending(path: platform).appending(path: configuration)
+          for product in (try? manager.contentsOfDirectory(atPath: products.path)) ?? []
+          where product.hasSuffix(".bundle") {
+            try? manager.removeItem(at: products.appending(path: product))
+          }
+        }
+      }
     }
   }
 
@@ -281,15 +332,23 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
   /// SwiftPM re-plans a moved `.build` for its new paths, which keeps its fetched dependencies
   /// but not the module cache: that records its absolute path, and a moved one fails every
   /// build with "PCH was compiled with module cache path …", so it is dropped from the seed.
-  private static func seedBuild(from package: URL, into destinationPackage: URL) {
+  static func seedBuild(
+    from package: URL, into destinationPackage: URL,
+    copy: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }
+  ) {
     let files = FileManager.default
     let source = package.appending(path: ".build", directoryHint: .isDirectory)
-    let destination = destinationPackage.appending(path: ".build", directoryHint: .isDirectory)
-    guard files.fileExists(atPath: source.path), !files.fileExists(atPath: destination.path),
+    let build = destinationPackage.appending(path: ".build", directoryHint: .isDirectory)
+    // Renamed into place once whole, so a run killed while copying leaves no half a build that a
+    // kept tree would go on using.
+    let destination = destinationPackage.appending(
+      path: ".build-seed", directoryHint: .isDirectory)
+    guard files.fileExists(atPath: source.path), !files.fileExists(atPath: build.path),
       files.fileExists(atPath: destinationPackage.path)
     else { return }
+    try? files.removeItem(at: destination)
     do {
-      try files.copyItem(at: source, to: destination)
+      try copy(source, destination)
       for platform in try files.contentsOfDirectory(atPath: destination.path) {
         let platformURL = destination.appending(path: platform)
         guard let configurations = try? files.contentsOfDirectory(atPath: platformURL.path)
@@ -299,6 +358,7 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
           if files.fileExists(atPath: cache.path) { try files.removeItem(at: cache) }
         }
       }
+      try files.moveItem(at: destination, to: build)
     } catch {
       // A partial seed could mislead the build; without one it only starts cold.
       try? files.removeItem(at: destination)
@@ -407,6 +467,13 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
   /// been removed is never beside a toplevel the per-run sweep looks in. A kept tree has no owning
   /// process; it goes once its directory is gone or the linked checkout whose git dir holds it is.
   public func sweepRegisteredOrphans() async throws(ScratchWorktreeError) -> ScratchWorktreeSweep {
+    try await sweepRegisteredOrphans(sparing: nil)
+  }
+
+  /// - Parameter spared: leaves alone the kept trees in `directory` whose names start with `name`.
+  private func sweepRegisteredOrphans(sparing spared: (directory: String, name: String)?)
+    async throws(ScratchWorktreeError) -> ScratchWorktreeSweep
+  {
     let listed = try await git(["worktree", "list", "--porcelain"], in: repositoryRoot)
     let trees = Self.registered(listed)
     let commonDirectory: String? =
@@ -422,6 +489,12 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
       if let owner = Self.owner(of: name) {
         orphaned = !Self.isAlive(owner)
       } else if Self.isKept(tree) {
+        if let spared, name.hasPrefix(spared.name),
+          Self.resolved(URL(filePath: tree).deletingLastPathComponent().path)
+            == Self.resolved(spared.directory)
+        {
+          continue
+        }
         orphaned =
           prunable
           || commonDirectory.map { Self.keptTreeLostItsCheckout(tree, commonDirectory: $0) }
@@ -444,7 +517,10 @@ public struct LiveScratchWorktrees: ScratchWorktrees {
 
   private static func isKept(_ tree: String) -> Bool {
     let name = URL(filePath: tree).lastPathComponent
-    return name.hasPrefix(".") && name.hasSuffix("\(nameMarker)\(keptMarker)")
+    guard name.hasPrefix("."), let marker = name.range(of: nameMarker, options: .backwards)
+    else { return false }
+    let kept = name[marker.upperBound...]
+    return kept == keptMarker[...] || kept.hasPrefix("\(keptMarker)-")
   }
 
   /// The owning process id in a scratch tree's name, `.<checkout>-swiftgate-prove-<pid>-<token>`.
