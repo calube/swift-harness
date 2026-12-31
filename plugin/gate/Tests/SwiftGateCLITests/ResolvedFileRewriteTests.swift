@@ -286,9 +286,9 @@ struct ResolvedFileRewriteTests {
   }
 
   @Test(
-    "a resolve that only drops a pin the package doesn't use, and the originHash with it, passes the gate — catches a run going RED on the file Xcode wrote"
+    "a resolve that only drops a pin the package doesn't use, and the originHash with it, passes the gate, and the next one, which moves a pin to another version, fails it — catches a run going RED on the file Xcode wrote, or testing against versions nobody committed"
   )
-  func droppedUnusedPinPasses() async throws {
+  func droppedPinPassesAndMovedPinFails() async throws {
     let repo = try await ResolvedFileRewriteRepo()
     defer { repo.remove() }
     try await repo.resolveWithAnotherPackage()
@@ -296,23 +296,15 @@ struct ResolvedFileRewriteTests {
 
     #expect(try await repo.gatePasses { try await repo.resolve() })
 
-    let after = try String(contentsOf: repo.resolvedFile, encoding: .utf8)
+    let dropped = try String(contentsOf: repo.resolvedFile, encoding: .utf8)
     #expect(started.contains("extrapkg"))
-    #expect(after == repo.resolvedBeforeCorruption, "the resolve must have rewritten the file")
-  }
+    #expect(dropped == repo.resolvedBeforeCorruption, "the resolve must have rewritten the file")
 
-  @Test(
-    "a resolve that moves a pin to another version fails the gate — catches a run testing against versions nobody committed"
-  )
-  func movedPinFails() async throws {
-    let repo = try await ResolvedFileRewriteRepo()
-    defer { repo.remove() }
     try await repo.requireNewerDependency()
-
     #expect(try await repo.gatePasses { try await repo.resolve() } == false)
 
-    let after = try String(contentsOf: repo.resolvedFile, encoding: .utf8)
-    #expect(after.contains("1.0.1"), "the resolve must have moved the pin")
+    let moved = try String(contentsOf: repo.resolvedFile, encoding: .utf8)
+    #expect(moved.contains("1.0.1"), "the resolve must have moved the pin")
   }
 
   enum Rewrite: CaseIterable {
@@ -320,17 +312,18 @@ struct ResolvedFileRewriteTests {
   }
 
   @Test(
-    "a run that adds a pin, moves one while keeping its version, or leaves no readable file fails the gate — catches comparing versions alone, and an unreadable file counting as unchanged",
+    "a run that drops an unused pin passes the gate, and one that adds a pin, moves one while keeping its version, or leaves no readable file fails it — catches comparing whole files or versions alone, and an unreadable file counting as unchanged",
     arguments: Rewrite.allCases)
-  func otherRewritesFail(_ rewrite: Rewrite) async throws {
+  func onlyADroppedPinPasses(_ rewrite: Rewrite) async throws {
     let repo = try await ResolvedFileRewriteRepo()
     defer { repo.remove() }
     let committed = repo.resolvedBeforeCorruption
-    if rewrite == .addedPin { try await repo.resolveWithAnotherPackage() }
+    try await repo.resolveWithAnotherPackage()
     let withAnother = try String(contentsOf: repo.resolvedFile, encoding: .utf8)
-    try Data(committed.utf8).write(to: repo.resolvedFile)
     let revision = try #require(
       try Regex(#""revision" : "([0-9a-f]{40})""#).firstMatch(in: committed)?[1].substring)
+
+    #expect(try await repo.gatePasses { try Data(committed.utf8).write(to: repo.resolvedFile) })
 
     let passed = try await repo.gatePasses {
       let rewritten: String
