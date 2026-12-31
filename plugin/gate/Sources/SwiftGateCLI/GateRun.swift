@@ -68,16 +68,16 @@ enum GateRun {
         path: "swiftgate-\(runID)", directoryHint: .isDirectory)
     }
     // Belt and braces beside every invocation's own --only-use-versions-from-resolved-file /
-    // -onlyUsePackageVersionsFromResolvedFile: whatever `body` runs must never rewrite a committed
-    // Package.resolved, on any path those flags missed.
-    let resolvedFilesBefore = await ResolvedFileGuard.snapshot(root: root, git: git)
+    // -onlyUsePackageVersionsFromResolvedFile: whatever `body` runs must never move a pin
+    // in a committed Package.resolved, on any path those flags missed.
+    let resolvedFilesBefore = ResolvedFileGuard.snapshot(root: root)
     let headCommit = await headCommit(git: git)
     let resolvedBase = await resolved(base: base, git: git)
     let telemetry = await telemetry(root: root, events: events, workingTree: workingTree)
     let context = Context(
       runID: runID, directory: directory, steps: GateStepCollector(startedAt: start))
     var parts = try await body(context)
-    let resolvedFilesAfter = await ResolvedFileGuard.snapshot(root: root, git: git)
+    let resolvedFilesAfter = ResolvedFileGuard.snapshot(root: root)
     if let finding = try ResolvedFileGuard.finding(
       before: resolvedFilesBefore, after: resolvedFilesAfter)
     {

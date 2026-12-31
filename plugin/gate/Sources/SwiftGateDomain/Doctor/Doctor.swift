@@ -552,27 +552,45 @@ private struct DoctorJudgement {
   }
 }
 
-/// `Package.resolved` (versions 2 and 3): identity → version for pins resolved to a version.
+/// `Package.resolved` (versions 2 and 3).
 public enum ResolvedPins {
+  private struct File: Decodable { let pins: [Pin] }
+
+  private struct Pin: Decodable, Hashable {
+    struct State: Decodable, Hashable {
+      let branch: String?
+      let revision: String?
+      let version: String?
+    }
+    let identity: String
+    let kind: String?
+    let location: String?
+    let state: State
+  }
+
+  /// Identity → version for pins resolved to a version.
   public static func parse(_ data: Data) throws(PackageManifestError) -> [String: String] {
-    struct File: Decodable {
-      struct Pin: Decodable {
-        struct State: Decodable { let version: String? }
-        let identity: String
-        let state: State
-      }
-      let pins: [Pin]
-    }
-    let file: File
-    do {
-      file = try JSONDecoder().decode(File.self, from: data)
-    } catch {
-      throw .malformedDescription("Package.resolved: \(error)")
-    }
     var versions: [String: String] = [:]
-    for pin in file.pins {
+    for pin in try pins(data) {
       if let version = pin.state.version { versions[pin.identity] = version }
     }
     return versions
+  }
+
+  /// Whether `after` pins a package that `before` didn't pin at exactly that place and revision. A
+  /// pin that is gone doesn't count: SwiftPM drops one the package's own graph doesn't use, and a
+  /// package it does use comes back as a pin. Neither does the `originHash`, which names the
+  /// manifests a resolve started from, not what it resolved. `true` when either can't be read.
+  public static func moved(from before: Data, to after: Data) -> Bool {
+    guard let before = try? pins(before), let after = try? pins(after) else { return true }
+    return !Set(after).isSubset(of: before)
+  }
+
+  private static func pins(_ data: Data) throws(PackageManifestError) -> [Pin] {
+    do {
+      return try JSONDecoder().decode(File.self, from: data).pins
+    } catch {
+      throw .malformedDescription("Package.resolved: \(error)")
+    }
   }
 }
